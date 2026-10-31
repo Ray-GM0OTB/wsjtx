@@ -2547,6 +2547,62 @@ comments field.</string>
         </widget>
        </item>
        <item>
+        <widget class="QGroupBox" name="qrz_logbook_group_box">
+         <property name="title">
+          <string>QRZ.com Logbook</string>
+         </property>
+         <layout class="QFormLayout" name="qrz_logbook_form_layout">
+          <item row="0" column="0" colspan="2">
+           <widget class="QCheckBox" name="qrz_logbook_upload_check_box">
+            <property name="toolTip">
+             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;When checked, each contact you log is uploaded to your QRZ.com Logbook in ADIF format. Upload results are shown in the status bar.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+            </property>
+            <property name="text">
+             <string>Upload logged contacts to QRZ.com Logbook</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="qrz_logbook_api_key_label">
+            <property name="text">
+             <string>API key:</string>
+            </property>
+            <property name="buddy">
+             <cstring>qrz_logbook_api_key_line_edit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <layout class="QHBoxLayout" name="qrz_logbook_api_key_layout">
+            <item>
+             <widget class="QLineEdit" name="qrz_logbook_api_key_line_edit">
+              <property name="toolTip">
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;The access key for your QRZ.com Logbook. Find it on qrz.com under My Logbook, then Settings, in the API section. It looks like XXXX-XXXX-XXXX-XXXX and also selects which logbook contacts go to.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+              </property>
+              <property name="echoMode">
+               <enum>QLineEdit::PasswordEchoOnEdit</enum>
+              </property>
+              <property name="placeholderText">
+               <string>XXXX-XXXX-XXXX-XXXX</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="qrz_logbook_test_push_button">
+              <property name="toolTip">
+               <string>Check the API key with QRZ.com</string>
+              </property>
+              <property name="text">
+               <string>Test</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <spacer name="verticalSpacer_4">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
@@ -5024,6 +5080,9 @@ Right click for insert and delete options.</string>
   <tabstop>enable_n1mm_broadcast_check_box</tabstop>
   <tabstop>n1mm_server_name_line_edit</tabstop>
   <tabstop>n1mm_server_port_spin_box</tabstop>
+  <tabstop>qrz_logbook_upload_check_box</tabstop>
+  <tabstop>qrz_logbook_api_key_line_edit</tabstop>
+  <tabstop>qrz_logbook_test_push_button</tabstop>
   <tabstop>calibration_slope_ppm_spin_box</tabstop>
   <tabstop>calibration_intercept_spin_box</tabstop>
   <tabstop>frequencies_table_view</tabstop>

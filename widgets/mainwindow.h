@@ -106,6 +106,7 @@ class MultiSettings;
 class EqualizationToolsDialog;
 class DecodedText;
 class Cloudlog;
+class QRZLogbook;
 
 class MainWindow
   : public MultiGeometryWidget<3, QMainWindow>
@@ -810,6 +811,7 @@ private:
 
   WSPRNet *wsprNet;
   EQSL *Eqsl;
+  QRZLogbook *m_qrzLogbook;
 
   QTimer m_guiTimer;
   QTimer stopWRTimer;               //Wait & Reply

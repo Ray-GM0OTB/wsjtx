@@ -210,6 +210,7 @@
 #include "logbook/logbook.h"
 #include "widgets/LazyFillComboBox.hpp"
 #include "Network/FileDownload.hpp"
+#include "Network/QRZLogbook.hpp"
 
 #include "ui_Configuration.h"
 #include "moc_Configuration.cpp"
@@ -578,6 +579,7 @@ private:
   Q_SLOT void on_CAT_poll_interval_spin_box_valueChanged (int);
   Q_SLOT void on_split_mode_button_group_buttonClicked (int);
   Q_SLOT void on_test_CAT_push_button_clicked ();
+  Q_SLOT void on_qrz_logbook_test_push_button_clicked ();
   Q_SLOT void on_test_PTT_push_button_clicked (bool checked);
   Q_SLOT void on_pbTestCloudlog_clicked ();
   Q_SLOT void on_gbCloudlog_clicked ();
@@ -945,6 +947,8 @@ private:
   QString n1mm_server_name_;
   port_type n1mm_server_port_;
   bool broadcast_to_n1mm_;
+  bool upload_to_qrz_logbook_;
+  QString qrz_logbook_api_key_;
   bool accept_udp_requests_;
   bool udpWindowToFront_;
   bool udpWindowRestore_;
@@ -1118,6 +1122,8 @@ bool Configuration::accept_udp_requests () const {return m_->accept_udp_requests
 QString Configuration::n1mm_server_name () const {return m_->n1mm_server_name_;}
 auto Configuration::n1mm_server_port () const -> port_type {return m_->n1mm_server_port_;}
 bool Configuration::broadcast_to_n1mm () const {return m_->broadcast_to_n1mm_;}
+bool Configuration::upload_to_qrz_logbook () const {return m_->upload_to_qrz_logbook_ && !m_->qrz_logbook_api_key_.isEmpty ();}
+QString Configuration::qrz_logbook_api_key () const {return m_->qrz_logbook_api_key_;}
 bool Configuration::broadcast_to_cloudlog () const {return m_->bCloudLog_;}
 bool Configuration::lowSidelobes() const {return m_->bLowSidelobes_;}
 bool Configuration::udpWindowToFront () const {return m_->udpWindowToFront_;}
@@ -2264,6 +2270,8 @@ void Configuration::impl::initialize_models ()
   ui_->n1mm_server_name_line_edit->setText (n1mm_server_name_);
   ui_->n1mm_server_port_spin_box->setValue (n1mm_server_port_);
   ui_->enable_n1mm_broadcast_check_box->setChecked (broadcast_to_n1mm_);
+  ui_->qrz_logbook_upload_check_box->setChecked (upload_to_qrz_logbook_);
+  ui_->qrz_logbook_api_key_line_edit->setText (qrz_logbook_api_key_);
   ui_->udpWindowToFront->setChecked(udpWindowToFront_);
   ui_->udpWindowRestore->setChecked(udpWindowRestore_);
   ui_->calibration_intercept_spin_box->setValue (calibration_.intercept);
@@ -2667,6 +2675,8 @@ void Configuration::impl::read_settings ()
   n1mm_server_name_ = settings_->value ("N1MMServer", "127.0.0.1").toString ();
   n1mm_server_port_ = settings_->value ("N1MMServerPort", 2333).toUInt ();
   broadcast_to_n1mm_ = settings_->value ("BroadcastToN1MM", false).toBool ();
+  upload_to_qrz_logbook_ = settings_->value ("UploadToQRZLogbook", false).toBool ();
+  qrz_logbook_api_key_ = settings_->value ("QRZLogbookAPIKey").toString ();
   accept_udp_requests_ = settings_->value ("AcceptUDPRequests", false).toBool ();
   udpWindowToFront_ = settings_->value ("udpWindowToFront",false).toBool ();
   udpWindowRestore_ = settings_->value ("udpWindowRestore",false).toBool ();
@@ -2937,6 +2947,8 @@ void Configuration::impl::write_settings ()
   settings_->setValue ("N1MMServer", n1mm_server_name_);
   settings_->setValue ("N1MMServerPort", n1mm_server_port_);
   settings_->setValue ("BroadcastToN1MM", broadcast_to_n1mm_);
+  settings_->setValue ("UploadToQRZLogbook", upload_to_qrz_logbook_);
+  settings_->setValue ("QRZLogbookAPIKey", qrz_logbook_api_key_);
   settings_->setValue ("AcceptUDPRequests", accept_udp_requests_);
   settings_->setValue ("udpWindowToFront", udpWindowToFront_);
   settings_->setValue ("udpWindowRestore", udpWindowRestore_);
@@ -3565,6 +3577,8 @@ void Configuration::impl::accept ()
   n1mm_server_name_ = ui_->n1mm_server_name_line_edit->text ();
   n1mm_server_port_ = ui_->n1mm_server_port_spin_box->value ();
   broadcast_to_n1mm_ = ui_->enable_n1mm_broadcast_check_box->isChecked ();
+  upload_to_qrz_logbook_ = ui_->qrz_logbook_upload_check_box->isChecked ();
+  qrz_logbook_api_key_ = ui_->qrz_logbook_api_key_line_edit->text ().trimmed ();
 
   udpWindowToFront_ = ui_->udpWindowToFront->isChecked ();
   udpWindowRestore_ = ui_->udpWindowRestore->isChecked ();
@@ -4060,6 +4074,31 @@ void Configuration::impl::on_CAT_poll_interval_spin_box_valueChanged (int /* val
 void Configuration::impl::on_split_mode_button_group_buttonClicked (int /* id */)
 {
   set_rig_invariants ();
+}
+
+void Configuration::impl::on_qrz_logbook_test_push_button_clicked ()
+{
+  auto key = ui_->qrz_logbook_api_key_line_edit->text ().trimmed ();
+  if (key.isEmpty ())
+    {
+      MessageBox::warning_message (this, tr ("QRZ Logbook"), tr ("Enter your QRZ Logbook API key first."));
+      return;
+    }
+  ui_->qrz_logbook_test_push_button->setEnabled (false);
+  auto * qrz = new QRZLogbook {network_manager_, this};
+  connect (qrz, &QRZLogbook::upload_finished, this, [this, qrz] (bool success, QString const&, QString const& message) {
+      ui_->qrz_logbook_test_push_button->setEnabled (true);
+      if (success)
+        {
+          MessageBox::information_message (this, tr ("QRZ Logbook"), tr ("QRZ Logbook %1").arg (message));
+        }
+      else
+        {
+          MessageBox::warning_message (this, tr ("QRZ Logbook"), tr ("QRZ Logbook key check failed"), message);
+        }
+      qrz->deleteLater ();
+    });
+  qrz->check_key (key);
 }
 
 void Configuration::impl::on_test_CAT_push_button_clicked ()

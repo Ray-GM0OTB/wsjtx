@@ -343,6 +343,7 @@ set (wsjtx_CXXSRCS
   Configuration.cpp
   main.cpp
   Network/wsprnet.cpp
+  Network/QRZLogbook.cpp
   WSPR/WSPRBandHopping.cpp
   widgets/ExportCabrillo.cpp
   widgets/QSYMessage.cpp 

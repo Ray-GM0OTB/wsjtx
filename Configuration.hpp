@@ -239,6 +239,8 @@ public:
   port_type n1mm_server_port () const;
   bool valid_n1mm_info () const;
   bool broadcast_to_n1mm() const;
+  bool upload_to_qrz_logbook () const;
+  QString qrz_logbook_api_key () const;
   bool broadcast_to_cloudlog() const;
   bool lowSidelobes() const;
   bool accept_udp_requests () const;
