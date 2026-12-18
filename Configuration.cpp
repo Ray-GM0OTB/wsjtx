@@ -5463,13 +5463,35 @@ void Configuration::impl::handle_transceiver_update (TransceiverState const& sta
   if (sequence_number == transceiver_command_number_)
     {
       TransceiverState reported_state {state};
+      // The offset is normally chosen when WSJT-X sets the frequency. When
+      // the rig reports a frequency of its own (at start up, or tuned on the
+      // rig) choose the offset whose station band it maps into, so a
+      // transverter IF (e.g. 1296 MHz for QO-100) is shown on the band it
+      // stands for rather than as the IF itself.
+      auto const rig_rx = remove_calibration (reported_state.frequency ());
+      if (rig_rx)
+        {
+          auto const rig_offset = stations_.offset_for_rig (rig_rx);
+          if (rig_offset)
+            {
+              current_offset_ = rig_offset;
+            }
+          else if (current_offset_
+                   && stations_.offset (static_cast<Frequency> (static_cast<FrequencyDelta> (rig_rx) - current_offset_)) != current_offset_)
+            {
+              current_offset_ = 0;  // rig moved away from the transverter IF
+            }
+        }
       // take off calibration & offset
-      reported_state.frequency (remove_calibration (reported_state.frequency ()) - current_offset_);
+      reported_state.frequency (rig_rx - current_offset_);
 
       if (reported_state.tx_frequency ())
         {
+          auto const rig_tx = remove_calibration (reported_state.tx_frequency ());
+          auto const rig_tx_offset = stations_.offset_for_rig (rig_tx);
+          if (rig_tx_offset) current_tx_offset_ = rig_tx_offset;
           // take off calibration & offset
-          reported_state.tx_frequency (remove_calibration (reported_state.tx_frequency ()) - current_tx_offset_);
+          reported_state.tx_frequency (rig_tx - current_tx_offset_);
         }
 
       Q_EMIT self_->transceiver_update (reported_state);

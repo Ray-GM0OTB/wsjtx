@@ -73,6 +73,7 @@ public:
   Stations station_list (Stations);
   QModelIndex add (Station);
   FrequencyDelta offset (Frequency) const;
+  FrequencyDelta offset_for_rig (Frequency) const;
 
   // Implement the QAbstractTableModel interface.
   int rowCount (QModelIndex const& parent = QModelIndex {}) const override;
@@ -185,6 +186,11 @@ auto StationList::offset (Frequency f) const -> FrequencyDelta
   return m_->offset (f);
 }
 
+auto StationList::offset_for_rig (Frequency f) const -> FrequencyDelta
+{
+  return m_->offset_for_rig (f);
+}
+
 
 auto StationList::impl::station_list (Stations stations) -> Stations
 {
@@ -227,6 +233,20 @@ auto StationList::impl::offset (Frequency f) const -> FrequencyDelta
         }
     }
   return 0;                     // no offset
+}
+
+auto StationList::impl::offset_for_rig (Frequency rig) const -> FrequencyDelta
+{
+  for (auto const& station : stations_)
+    {
+      if (!station.offset_) continue;
+      auto const display = static_cast<FrequencyDelta> (rig) - station.offset_;
+      if (display > 0 && bands_->find (static_cast<Frequency> (display)) == station.band_name_)
+        {
+          return station.offset_;
+        }
+    }
+  return 0;
 }
 
 int StationList::impl::rowCount (QModelIndex const& parent) const

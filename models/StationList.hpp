@@ -78,6 +78,9 @@ public:
   bool remove (Station);                     // Remove a Station
   bool removeDisjointRows (QModelIndexList); // Remove one or more stations
   FrequencyDelta offset (Frequency) const;   // Return the offset to be used for a Frequency
+  // Reverse lookup: the offset of the station whose band contains
+  // rig_frequency - offset (e.g. a transverter IF read back from the rig), or 0
+  FrequencyDelta offset_for_rig (Frequency rig_frequency) const;
 
   // Custom sort role.
   static int constexpr SortRole = Qt::UserRole;

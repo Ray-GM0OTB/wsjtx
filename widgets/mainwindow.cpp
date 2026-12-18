@@ -10609,9 +10609,20 @@ void MainWindow::on_logQSOButton_clicked()                 //Log QSO button
   if (m_config.sat_log_uplink ())
     {
       auto const rxFreq = m_freqNominal + ui->RxFreqSpinBox->value();
-      logFreq = static_cast<Frequency> (static_cast<qint64> (logFreq) + m_config.sat_log_uplink_offset ());
-      m_logDlg->presetSatellite (m_config.sat_log_name (), m_config.sat_log_mode (),
-                                 QString::number (rxFreq / 1.e6, 'f', 6));
+      auto const uplink = static_cast<qint64> (logFreq) + m_config.sat_log_uplink_offset ();
+      // only when the dial really is on the downlink: the uplink must be a
+      // positive frequency inside an amateur band
+      if (uplink > 0 && !m_config.bands ()->find (static_cast<Frequency> (uplink)).isEmpty ())
+        {
+          logFreq = static_cast<Frequency> (uplink);
+          m_logDlg->presetSatellite (m_config.sat_log_name (), m_config.sat_log_mode (),
+                                     QString::number (rxFreq / 1.e6, 'f', 6));
+        }
+      else
+        {
+          showStatusMessage (tr ("Satellite logging skipped: the dial (%1 MHz) is not on the satellite downlink")
+                             .arg (m_freqNominal / 1.e6, 0, 'f', 6));
+        }
     }
   m_logDlg->initLogQSO (m_hisCall, grid, m_mode, m_rptSent, m_rptRcvd,
                         m_dateTimeQSOOn, dateTimeQSOOff, logFreq,
