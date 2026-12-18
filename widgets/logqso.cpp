@@ -290,6 +290,29 @@ void LogQSO::initLogQSO(QString const& hisCall, QString const& hisGrid, QString 
       ui->comboBoxSatMode->setCurrentIndex (-1);
     }
 
+  if (m_satPreset)
+    {
+      m_satPreset = false;
+      auto pm = ui->comboBoxPropMode->findData ("SAT");
+      ui->comboBoxPropMode->setCurrentIndex (pm);
+      propModeChanged ();
+      auto si = ui->comboBoxSatellite->findData (m_satPresetName);
+      if (si < 0)
+        {
+          ui->comboBoxSatellite->addItem (m_satPresetName, m_satPresetName);
+          si = ui->comboBoxSatellite->findData (m_satPresetName);
+        }
+      ui->comboBoxSatellite->setCurrentIndex (si);
+      auto mi = ui->comboBoxSatMode->findData (m_satPresetMode);
+      if (mi < 0 && !m_satPresetMode.isEmpty ())
+        {
+          ui->comboBoxSatMode->addItem (m_satPresetMode, m_satPresetMode);
+          mi = ui->comboBoxSatMode->findData (m_satPresetMode);
+        }
+      ui->comboBoxSatMode->setCurrentIndex (mi < 0 ? 0 : mi);
+      ui->freqRx->setText (m_satPresetFreqRx);
+    }
+
   using SpOp = Configuration::SpecialOperatingActivity;
   auto special_op = m_config->special_op_id ();
 
@@ -501,6 +524,14 @@ void LogQSO::accept()
                                         , sat_mode
                                         , m_freqRx));
   QDialog::accept();
+}
+
+void LogQSO::presetSatellite (QString const& satellite, QString const& satMode, QString const& freqRxMHz)
+{
+  m_satPreset = true;
+  m_satPresetName = satellite;
+  m_satPresetMode = satMode;
+  m_satPresetFreqRx = freqRxMHz;
 }
 
 void LogQSO::propModeChanged()

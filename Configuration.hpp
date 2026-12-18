@@ -241,6 +241,14 @@ public:
   bool broadcast_to_n1mm() const;
   bool upload_to_qrz_logbook () const;
   QString qrz_logbook_api_key () const;
+
+  // Satellite QSO logging: log FREQ/BAND on the uplink (displayed
+  // frequency + offset) and FREQ_RX/BAND_RX on the displayed downlink,
+  // with PROP_MODE=SAT, SAT_NAME and SAT_MODE filled in
+  bool sat_log_uplink () const;
+  QString sat_log_name () const;
+  QString sat_log_mode () const;
+  qint64 sat_log_uplink_offset () const; // Hz, added to the displayed frequency
   bool broadcast_to_cloudlog() const;
   bool lowSidelobes() const;
   bool accept_udp_requests () const;

@@ -10603,9 +10603,19 @@ void MainWindow::on_logQSOButton_clicked()                 //Log QSO button
       default: break;
     }
 
+  // Frequency logged as FREQ: the displayed dial plus the Tx audio
+  // offset, or for satellite logging the uplink actually transmitted on
+  Frequency logFreq = m_freqNominal + ui->TxFreqSpinBox->value();
+  if (m_config.sat_log_uplink ())
+    {
+      auto const rxFreq = m_freqNominal + ui->RxFreqSpinBox->value();
+      logFreq = static_cast<Frequency> (static_cast<qint64> (logFreq) + m_config.sat_log_uplink_offset ());
+      m_logDlg->presetSatellite (m_config.sat_log_name (), m_config.sat_log_mode (),
+                                 QString::number (rxFreq / 1.e6, 'f', 6));
+    }
   m_logDlg->initLogQSO (m_hisCall, grid, m_mode, m_rptSent, m_rptRcvd,
-                        m_dateTimeQSOOn, dateTimeQSOOff, m_freqNominal +
-                        ui->TxFreqSpinBox->value(), m_noSuffix, m_xSent, m_xRcvd);
+                        m_dateTimeQSOOn, dateTimeQSOOff, logFreq,
+                        m_noSuffix, m_xSent, m_xRcvd);
   m_inQSOwith="";
   if (ui->respondComboBox->isVisible() && ui->respondComboBox->currentText() != "CQ: None") {
         Dpoints=0;                          // reset points

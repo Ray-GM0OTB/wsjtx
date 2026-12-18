@@ -2603,6 +2603,97 @@ comments field.</string>
         </widget>
        </item>
        <item>
+        <widget class="QGroupBox" name="sat_log_group_box">
+         <property name="title">
+          <string>Satellite logging</string>
+         </property>
+         <layout class="QFormLayout" name="sat_log_form_layout">
+          <item row="0" column="0" colspan="2">
+           <widget class="QCheckBox" name="sat_log_uplink_check_box">
+            <property name="toolTip">
+             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;For satellite contacts made with a transverter or up-converter: log the frequency you actually transmit on (the satellite uplink) as FREQ/BAND, and the displayed receive frequency as FREQ_RX/BAND_RX, with PROP_MODE SAT and the satellite name and mode below. These go into wsjtx_log.adi, the QRZ.com upload and all other logging outputs.&lt;/p&gt;&lt;p&gt;Each configuration has its own setting, so turn this on only in your satellite configuration.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+            </property>
+            <property name="text">
+             <string>Log contacts as satellite QSOs on the uplink frequency</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="sat_log_name_label">
+            <property name="text">
+             <string>Satellite:</string>
+            </property>
+            <property name="buddy">
+             <cstring>sat_log_name_line_edit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QLineEdit" name="sat_log_name_line_edit">
+            <property name="toolTip">
+             <string>ADIF SAT_NAME, e.g. QO-100</string>
+            </property>
+            <property name="placeholderText">
+             <string>QO-100</string>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="sat_log_mode_label">
+            <property name="text">
+             <string>Satellite mode:</string>
+            </property>
+            <property name="buddy">
+             <cstring>sat_log_mode_line_edit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QLineEdit" name="sat_log_mode_line_edit">
+            <property name="toolTip">
+             <string>ADIF SAT_MODE (uplink and downlink band letters), e.g. SX for QO-100. Leave empty to omit it.</string>
+            </property>
+            <property name="placeholderText">
+             <string>SX</string>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="0">
+           <widget class="QLabel" name="sat_log_uplink_offset_label">
+            <property name="text">
+             <string>Uplink offset:</string>
+            </property>
+            <property name="buddy">
+             <cstring>sat_log_uplink_offset_spin_box</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="1">
+           <widget class="QDoubleSpinBox" name="sat_log_uplink_offset_spin_box">
+            <property name="toolTip">
+             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Added to the displayed (receive) frequency to get the transmit frequency that is logged. For QO-100 narrowband shown on the 10489 MHz downlink this is -8089.5 MHz, giving the 2400 MHz uplink.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+            </property>
+            <property name="suffix">
+             <string> MHz</string>
+            </property>
+            <property name="decimals">
+             <number>6</number>
+            </property>
+            <property name="minimum">
+             <double>-100000.000000000000000</double>
+            </property>
+            <property name="maximum">
+             <double>100000.000000000000000</double>
+            </property>
+            <property name="value">
+             <double>-8089.500000000000000</double>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <spacer name="verticalSpacer_4">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
@@ -5083,6 +5174,10 @@ Right click for insert and delete options.</string>
   <tabstop>qrz_logbook_upload_check_box</tabstop>
   <tabstop>qrz_logbook_api_key_line_edit</tabstop>
   <tabstop>qrz_logbook_test_push_button</tabstop>
+  <tabstop>sat_log_uplink_check_box</tabstop>
+  <tabstop>sat_log_name_line_edit</tabstop>
+  <tabstop>sat_log_mode_line_edit</tabstop>
+  <tabstop>sat_log_uplink_offset_spin_box</tabstop>
   <tabstop>calibration_slope_ppm_spin_box</tabstop>
   <tabstop>calibration_intercept_spin_box</tabstop>
   <tabstop>frequencies_table_view</tabstop>

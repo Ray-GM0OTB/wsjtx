@@ -32,6 +32,10 @@ public:
                   QDateTime const& dateTimeOff, Radio::Frequency dialFreq, 
                   bool noSuffix, QString xSent, QString xRcvd);
 
+  // Fill in the satellite fields for the next initLogQSO call: prop
+  // mode SAT, satellite name and mode, and the receive frequency (MHz).
+  void presetSatellite (QString const& satellite, QString const& satMode, QString const& freqRxMHz);
+
 public slots:
   void accept();
 
@@ -68,6 +72,10 @@ private:
   QString m_myCall;
   QString m_myGrid;
   QString m_freqRx;
+  bool m_satPreset {false};
+  QString m_satPresetName;
+  QString m_satPresetMode;
+  QString m_satPresetFreqRx;
 };
 
 #endif // LogQSO_H

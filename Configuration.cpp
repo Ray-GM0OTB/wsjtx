@@ -949,6 +949,10 @@ private:
   bool broadcast_to_n1mm_;
   bool upload_to_qrz_logbook_;
   QString qrz_logbook_api_key_;
+  bool sat_log_uplink_;
+  QString sat_log_name_;
+  QString sat_log_mode_;
+  qint64 sat_log_uplink_offset_;
   bool accept_udp_requests_;
   bool udpWindowToFront_;
   bool udpWindowRestore_;
@@ -1124,6 +1128,10 @@ auto Configuration::n1mm_server_port () const -> port_type {return m_->n1mm_serv
 bool Configuration::broadcast_to_n1mm () const {return m_->broadcast_to_n1mm_;}
 bool Configuration::upload_to_qrz_logbook () const {return m_->upload_to_qrz_logbook_ && !m_->qrz_logbook_api_key_.isEmpty ();}
 QString Configuration::qrz_logbook_api_key () const {return m_->qrz_logbook_api_key_;}
+bool Configuration::sat_log_uplink () const {return m_->sat_log_uplink_ && !m_->sat_log_name_.isEmpty ();}
+QString Configuration::sat_log_name () const {return m_->sat_log_name_;}
+QString Configuration::sat_log_mode () const {return m_->sat_log_mode_;}
+qint64 Configuration::sat_log_uplink_offset () const {return m_->sat_log_uplink_offset_;}
 bool Configuration::broadcast_to_cloudlog () const {return m_->bCloudLog_;}
 bool Configuration::lowSidelobes() const {return m_->bLowSidelobes_;}
 bool Configuration::udpWindowToFront () const {return m_->udpWindowToFront_;}
@@ -2272,6 +2280,10 @@ void Configuration::impl::initialize_models ()
   ui_->enable_n1mm_broadcast_check_box->setChecked (broadcast_to_n1mm_);
   ui_->qrz_logbook_upload_check_box->setChecked (upload_to_qrz_logbook_);
   ui_->qrz_logbook_api_key_line_edit->setText (qrz_logbook_api_key_);
+  ui_->sat_log_uplink_check_box->setChecked (sat_log_uplink_);
+  ui_->sat_log_name_line_edit->setText (sat_log_name_);
+  ui_->sat_log_mode_line_edit->setText (sat_log_mode_);
+  ui_->sat_log_uplink_offset_spin_box->setValue (sat_log_uplink_offset_ / 1.e6);
   ui_->udpWindowToFront->setChecked(udpWindowToFront_);
   ui_->udpWindowRestore->setChecked(udpWindowRestore_);
   ui_->calibration_intercept_spin_box->setValue (calibration_.intercept);
@@ -2677,6 +2689,10 @@ void Configuration::impl::read_settings ()
   broadcast_to_n1mm_ = settings_->value ("BroadcastToN1MM", false).toBool ();
   upload_to_qrz_logbook_ = settings_->value ("UploadToQRZLogbook", false).toBool ();
   qrz_logbook_api_key_ = settings_->value ("QRZLogbookAPIKey").toString ();
+  sat_log_uplink_ = settings_->value ("SatLogUplink", false).toBool ();
+  sat_log_name_ = settings_->value ("SatLogName", "QO-100").toString ();
+  sat_log_mode_ = settings_->value ("SatLogMode", "SX").toString ();
+  sat_log_uplink_offset_ = settings_->value ("SatLogUplinkOffset", Q_INT64_C (-8089500000)).toLongLong ();
   accept_udp_requests_ = settings_->value ("AcceptUDPRequests", false).toBool ();
   udpWindowToFront_ = settings_->value ("udpWindowToFront",false).toBool ();
   udpWindowRestore_ = settings_->value ("udpWindowRestore",false).toBool ();
@@ -2949,6 +2965,10 @@ void Configuration::impl::write_settings ()
   settings_->setValue ("BroadcastToN1MM", broadcast_to_n1mm_);
   settings_->setValue ("UploadToQRZLogbook", upload_to_qrz_logbook_);
   settings_->setValue ("QRZLogbookAPIKey", qrz_logbook_api_key_);
+  settings_->setValue ("SatLogUplink", sat_log_uplink_);
+  settings_->setValue ("SatLogName", sat_log_name_);
+  settings_->setValue ("SatLogMode", sat_log_mode_);
+  settings_->setValue ("SatLogUplinkOffset", sat_log_uplink_offset_);
   settings_->setValue ("AcceptUDPRequests", accept_udp_requests_);
   settings_->setValue ("udpWindowToFront", udpWindowToFront_);
   settings_->setValue ("udpWindowRestore", udpWindowRestore_);
@@ -3579,6 +3599,10 @@ void Configuration::impl::accept ()
   broadcast_to_n1mm_ = ui_->enable_n1mm_broadcast_check_box->isChecked ();
   upload_to_qrz_logbook_ = ui_->qrz_logbook_upload_check_box->isChecked ();
   qrz_logbook_api_key_ = ui_->qrz_logbook_api_key_line_edit->text ().trimmed ();
+  sat_log_uplink_ = ui_->sat_log_uplink_check_box->isChecked ();
+  sat_log_name_ = ui_->sat_log_name_line_edit->text ().trimmed ();
+  sat_log_mode_ = ui_->sat_log_mode_line_edit->text ().trimmed ();
+  sat_log_uplink_offset_ = qRound64 (ui_->sat_log_uplink_offset_spin_box->value () * 1.e6);
 
   udpWindowToFront_ = ui_->udpWindowToFront->isChecked ();
   udpWindowRestore_ = ui_->udpWindowRestore->isChecked ();

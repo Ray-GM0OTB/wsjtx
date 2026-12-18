@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include "Configuration.hpp"
+#include "models/Bands.hpp"
 #include "AD1CCty.hpp"
 #include "Multiplier.hpp"
 #include "logbook/AD1CCty.hpp"
@@ -111,6 +112,16 @@ QByteArray LogBook::QSOToADIF (QString const& hisCall, QString const& hisGrid, Q
   if(satellite!="") t += " <sat_name:" + QString::number(satellite.size()) + ">" + satellite;
   if(satmode!="") t += " <sat_mode:" + QString::number(satmode.size()) + ">" + satmode;
   if(freqRx!="") t += " <freq_rx:" + QString::number(freqRx.size()) + ">" + freqRx;
+  if(freqRx!="" && config_)
+    {
+      bool ok {false};
+      auto const rxMHz = freqRx.toDouble (&ok);
+      if (ok && rxMHz > 0.)
+        {
+          auto const bandRx = config_->bands ()->find (static_cast<Radio::Frequency> (qRound64 (rxMHz * 1.e6)));
+          if (!bandRx.isEmpty ()) t += " <band_rx:" + QString::number(bandRx.size()) + ">" + bandRx;
+        }
+    }
   if (xSent.size ())
     {
       auto words = xSent.split (' '
