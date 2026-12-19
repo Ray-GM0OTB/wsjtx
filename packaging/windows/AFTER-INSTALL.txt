@@ -1,0 +1,23 @@
+QO-100 RX - before the first start
+==================================
+
+QO-100 RX receives the QO-100 narrowband transponder with an ADALM-PLUTO
+(PlutoSDR) behind a 9750 MHz LNB and sends USB audio to WSJT-X.
+
+1. PlutoSDR USB drivers (once)
+   Install "PlutoSDR-M2k-USB-Drivers.exe" from
+   https://github.com/analogdevicesinc/plutosdr-m2k-drivers-win/releases
+   The Pluto then appears at 192.168.2.1.
+
+2. VB-Audio Virtual Cable (once, then reboot)
+   https://vb-audio.com/Cable/
+   QO-100 RX plays into "CABLE Input"; in WSJT-X set
+   Settings > Audio > Input to "CABLE Output (VB-Audio Virtual Cable)".
+
+3. WSJT-X
+   Keep "Accept UDP requests" off; the UDP server should be 127.0.0.1
+   port 2237 (the default). QO-100 RX follows the WSJT-X dial when it is
+   on the QO-100 downlink (10489.5-10490.0 MHz) and turns the Pluto RF
+   gain to 0 dB while WSJT-X transmits there.
+
+Settings and log: %APPDATA%\QO-100 RX
