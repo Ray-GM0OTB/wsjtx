@@ -45,9 +45,16 @@ program can use it at a time.
 
 ## Install
 
-1. **Download** `qo100-rx-mac-*.zip` from the release and double-click it.
-   Move the `qo100-rx` folder somewhere permanent, for example your home
-   folder.
+1. **Get the program.** Either download it: on
+   <https://github.com/Ray-GM0OTB/wsjtx/tree/qo100-rx> click **Code →
+   Download ZIP**, double-click the zip, and rename the folder it makes
+   (`wsjtx-qo100-rx`) to `qo100-rx` in your home folder. Or, in Terminal:
+
+   ```
+   git clone -b qo100-rx --single-branch https://github.com/Ray-GM0OTB/wsjtx.git ~/qo100-rx
+   ```
+
+   (`git pull` in that folder gets updates later.)
 
 2. **Install Homebrew**, if you don't have it. Open Terminal and paste the
    command from <https://brew.sh>.
@@ -158,5 +165,5 @@ All of it is Python, in `qo100rx/`:
 scipy, pyadi-iio, libiio, sounddevice, tk from conda-forge) and builds the
 app bundle.
 
-The Windows build (`packaging/windows`) is made by this repository's
-GitHub workflow.
+The Windows build (`packaging/windows`) is made by the GitHub workflow on
+the `qrz-logbook-upload` branch of this repository.
