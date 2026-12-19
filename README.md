@@ -9,7 +9,11 @@ controlled by WSJT-X as normal.
 
 By GM0OTB. Free to use and change.
 
-![icon](qo100rx/icon.png)
+![QO-100 RX locked to the beacon, following WSJT-X on 10489.540 FT8](screenshot.png)
+
+*Locked to the beacon and following WSJT-X on 10489.540 MHz FT8 (the
+green and red lines on the waterfall are WSJT-X's Rx and Tx offsets).
+Shown here on simulated signals.*
 
 ## What it does
 
