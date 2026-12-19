@@ -1,0 +1,121 @@
+name: Windows installers (WSJT-X QRZ + QO-100 RX)
+
+# Builds both Windows installers from this branch and publishes them as the
+# "windows-installers" release of this repository.
+on:
+  workflow_dispatch:
+  push:
+    branches: [qrz-logbook-upload]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-installers
+  cancel-in-progress: true
+
+jobs:
+  # WSJT-X 3.0.2 + QRZ Logbook upload + satellite logging, using the
+  # project's own Windows build (MSYS2 MinGW64, NSIS installer)
+  wsjtx:
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      version: "3.0.2-qrz"
+      hamlib_branch: "4.7.1"
+      release_channel: "GA"
+
+  qo100rx:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+        working-directory: contrib/qo100-rx
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: qo100rx
+          python-version: "3.12"
+          channels: conda-forge
+
+      - name: Install dependencies
+        run: |
+          conda install -y -c conda-forge numpy scipy pyadi-iio pylibiio libiio tk pyinstaller
+          pip install sounddevice
+          ls "$(cygpath -u "$CONDA_PREFIX")/Library/bin" | grep -i -E "iio|xml|usb" || true
+
+      - name: Test the receiver with simulated signals
+        run: |
+          python -m qo100rx --sim --nogui --no-audio --seconds 5
+          python tests/test_rx.py
+
+      - name: Bundle with PyInstaller
+        run: |
+          BIN="$(cygpath -u "$CONDA_PREFIX")/Library/bin"
+          LIBIIO="$(ls "$BIN"/libiio*.dll | head -1)"
+          test -f "$LIBIIO"
+          echo "libiio: $LIBIIO"
+          pyinstaller --noconfirm --windowed --name "QO-100 RX" \
+            --icon packaging/windows/qo100rx.ico \
+            --add-data "qo100rx/icon.png;qo100rx" \
+            --add-binary "$(cygpath -w "$LIBIIO");." \
+            --collect-submodules adi --hidden-import iio --collect-all sounddevice \
+            --paths . packaging/windows/run_qo100rx.py
+          ls "dist/QO-100 RX"
+
+      - name: Self-test the bundled program
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\QO-100 RX\QO-100 RX.exe" `
+                 -ArgumentList "--selftest", "$PWD\selftest.txt" -Wait -PassThru
+          if (Test-Path selftest.txt) { Get-Content selftest.txt }
+          if (Test-Path "$env:APPDATA\QO-100 RX\qo100rx.log") { Get-Content "$env:APPDATA\QO-100 RX\qo100rx.log" }
+          if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        working-directory: contrib/qo100-rx/packaging/windows
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc /DAppVersion=0.1.0 qo100rx.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Get-ChildItem ..\..\installer
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qo100rx-windows-installer
+          path: contrib/qo100-rx/installer/*.exe
+
+  release:
+    needs: [wsjtx, qo100rx]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: "*installer*"
+          path: installers
+          merge-multiple: true
+      - name: Publish the "windows-installers" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -la installers
+          cat > notes.md <<'NOTES'
+          Built from the qrz-logbook-upload branch.
+
+          * **wsjtx-3.0.2-qrz-win64.exe**: WSJT-X 3.0.2 with QRZ.com Logbook upload and satellite (uplink) logging. Installs like the official WSJT-X and replaces it.
+          * **QO-100-RX-0.1.0-win64-setup.exe**: PlutoSDR receiver for QO-100 NB digital modes. Needs the PlutoSDR USB drivers and VB-Audio Virtual Cable (see READ ME after install).
+
+          Both are signed locally, not by a certificate authority, so Windows SmartScreen warns on first run: More info, then Run anyway.
+          NOTES
+          gh release delete windows-installers -y --cleanup-tag || true
+          gh release create windows-installers installers/*.exe \
+            --target "${{ github.sha }}" \
+            --title "Windows installers: WSJT-X 3.0.2 QRZ + QO-100 RX" \
+            --notes-file notes.md

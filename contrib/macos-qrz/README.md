@@ -74,5 +74,12 @@ toolchain (gfortran 16, current Apple clang, Homebrew):
   without this the Qt `cocoa` plugin fails to load
 - the result is ad-hoc signed: on first launch, right-click → Open
 
+## Windows installer
+
+`.github/workflows/windows-installers.yml` builds this branch with the
+project's own Windows workflow (MSYS2/MinGW64, NSIS) and publishes
+`wsjtx-3.0.2-qrz-win64.exe` as the `windows-installers` release, together
+with the QO-100 RX installer from `contrib/qo100-rx`.
+
 WSJT-X is © K1JT et al. and licensed under the GNU GPL v3; this change is
 released under the same licence.
