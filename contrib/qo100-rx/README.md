@@ -50,12 +50,12 @@ program can use it at a time.
 ## Install
 
 1. **Get the program.** Either download it: on
-   <https://github.com/Ray-GM0OTB/wsjtx/tree/qo100-rx> click **Code →
-   Download ZIP**, double-click the zip, and rename the folder it makes
-   (`wsjtx-qo100-rx`) to `qo100-rx` in your home folder. Or, in Terminal:
+   <https://github.com/Ray-GM0OTB/qo100-rx> click **Code → Download ZIP**,
+   double-click the zip, and rename the folder it makes (`qo100-rx-main`) to
+   `qo100-rx` in your home folder. Or, in Terminal:
 
    ```
-   git clone -b qo100-rx --single-branch https://github.com/Ray-GM0OTB/wsjtx.git ~/qo100-rx
+   git clone https://github.com/Ray-GM0OTB/qo100-rx.git ~/qo100-rx
    ```
 
    (`git pull` in that folder gets updates later.)
@@ -169,5 +169,8 @@ All of it is Python, in `qo100rx/`:
 scipy, pyadi-iio, libiio, sounddevice, tk from conda-forge) and builds the
 app bundle.
 
-The Windows build (`packaging/windows`) is made by the GitHub workflow on
-the `qrz-logbook-upload` branch of this repository.
+The Windows build files (`packaging/windows`) are used by the Windows
+installer workflow in [Ray-GM0OTB/wsjtx](https://github.com/Ray-GM0OTB/wsjtx/tree/qrz-logbook-upload).
+
+QO-100 RX goes with the WSJT-X build that adds QRZ.com Logbook upload and
+QO-100 satellite (13 cm uplink) logging, in the same fork.
