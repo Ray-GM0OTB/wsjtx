@@ -33,6 +33,8 @@ class Settings:
     audio_gain_db: float = 0.0
     last_correction_hz: float = 0.0
     tx_gain_zero: bool = True                 # RF gain 0 dB while WSJT-X transmits
+    wf_gain: int = 0                          # waterfall Gain and Zero, as in WSJT-X's Wide Graph
+    wf_zero: int = 0
 
 
 def settings_dir():
@@ -333,9 +335,9 @@ class Engine:
         n = 4800
         a = audio[-n:]
         s = np.abs(np.fft.rfft(a * np.hanning(len(a)))) ** 2
-        db = 10 * np.log10(s[:300] + 1e-12)          # 0..2990 Hz in 10 Hz bins
+        power = s[:300] + 1e-12                       # 0..2990 Hz in 10 Hz bins, linear
         with self._spec_lock:
-            self.spectrum.append(db.astype(np.float32))
+            self.spectrum.append(power.astype(np.float32))
             if len(self.spectrum) > 200:
                 del self.spectrum[:-200]
 
