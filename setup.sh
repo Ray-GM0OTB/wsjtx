@@ -8,7 +8,9 @@ step () { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 die  () { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*"; exit 1; }
 
 CONDA=""
-for c in "$HOME/miniforge3/bin/conda" "$HOME/mambaforge/bin/conda" "$HOME/miniconda3/bin/conda" "$(command -v conda || true)"; do
+for c in "$HOME/miniforge3/bin/conda" "$HOME/mambaforge/bin/conda" "$HOME/miniconda3/bin/conda" \
+         /opt/homebrew/Caskroom/miniforge/base/bin/conda /usr/local/Caskroom/miniforge/base/bin/conda \
+         /opt/homebrew/bin/conda /usr/local/bin/conda "$(command -v conda || true)"; do
   [ -n "$c" ] && [ -x "$c" ] && { CONDA="$c"; break; }
 done
 [ -n "$CONDA" ] || die "conda not found. Install Miniforge: https://github.com/conda-forge/miniforge"
