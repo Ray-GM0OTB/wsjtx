@@ -10,6 +10,7 @@ import numpy as np
 from . import dsp
 from .audio import output_devices
 from .engine import Engine, save_settings
+from .palette import wsjtx_colours
 
 PRESETS = [("FT8", 10_489_540_000), ("Q65-60A", 10_489_545_000), ("FT4 / contest", 10_489_870_000)]
 W, H = 300, 110            # waterfall: 0..3000 Hz in 10 Hz columns
@@ -20,14 +21,6 @@ def fmt_mhz(hz: float) -> str:
     s = f"{mhz:,.6f}".replace(",", " ")
     whole, frac = s.split(".")
     return f"{whole}.{frac[:3]} {frac[3:]}"
-
-
-def palette():
-    x = np.linspace(0, 1, 256)
-    r = np.clip(1.6 * x - 0.4, 0, 1)
-    g = np.clip(1.6 * x - 0.8, 0, 1) + np.clip(0.9 - abs(x - 0.55) * 2.5, 0, 1) * 0.6
-    b = np.clip(0.35 + 1.2 * x * (1 - x) * 2.2, 0, 1) * (x < 0.85) + (x >= 0.85) * x
-    return (np.stack([r, np.clip(g, 0, 1), np.clip(b, 0, 1)], 1) * 255).astype(np.uint8)
 
 
 class App:
@@ -42,9 +35,10 @@ class App:
             root.iconphoto(True, self._icon)
         except tk.TclError:
             pass
-        self.pal = palette()
+        self.pal_name, self.pal = wsjtx_colours()     # the palette WSJT-X uses
         self.img = np.zeros((H, W, 3), dtype=np.uint8)
         self.floor = None
+        self.pending = []                               # rows waiting to be averaged
         pad = dict(padx=8, pady=4)
 
         top = ttk.Frame(root); top.pack(fill="x", **pad)
@@ -86,6 +80,18 @@ class App:
         self.wf_img = self.wf.create_image(0, 0, anchor="nw")
         scale = tk.Canvas(wf, width=W * 2, height=14, highlightthickness=0)
         scale.pack()
+        wfc = ttk.Frame(wf); wfc.pack(fill="x")
+        ttk.Label(wfc, text="Gain").pack(side="left")
+        self.wf_gain = tk.Scale(wfc, from_=-50, to=50, orient="horizontal", length=150, showvalue=True,
+                                command=lambda v: setattr(self.e.s, "wf_gain", int(float(v))))
+        self.wf_gain.set(engine.s.wf_gain)
+        self.wf_gain.pack(side="left")
+        ttk.Label(wfc, text="Zero").pack(side="left", padx=(8, 0))
+        self.wf_zero = tk.Scale(wfc, from_=-50, to=50, orient="horizontal", length=150, showvalue=True,
+                                command=lambda v: setattr(self.e.s, "wf_zero", int(float(v))))
+        self.wf_zero.set(engine.s.wf_zero)
+        self.wf_zero.pack(side="left")
+        ttk.Label(wfc, text=f"Palette: {self.pal_name} (as WSJT-X)", foreground="#666").pack(side="right")
         for f in range(0, 3001, 500):
             x = f / 10 * 2
             scale.create_line(x, 0, x, 4)
@@ -227,12 +233,23 @@ class App:
     def _waterfall(self, st):
         rows = self.e.take_spectrum()
         if rows:
-            for db in rows[-H:]:
-                floor = float(np.median(db))
-                self.floor = floor if self.floor is None else 0.9 * self.floor + 0.1 * floor
-                v = np.clip((db - self.floor + 3) * (255 / 33), 0, 255).astype(np.uint8)
+            self.pending.extend(rows)
+            lines = []
+            while len(self.pending) >= 2:
+                # as WSJT-X: average two spectra per line, convert to dB, put the
+                # black point on the lowest 10 % (its "flatten"), about 7 colour
+                # steps per dB at default gain
+                p = (self.pending.pop(0) + self.pending.pop(0)) / 2
+                db = 10 * np.log10(p)
+                floor = float(np.percentile(db, 10))
+                self.floor = floor if self.floor is None else 0.5 * self.floor + 0.5 * floor
+                # WSJT-X: index = 10 * gain * dB + zero, gain = base * 10^(0.015 * Gain)
+                k = 7.3 * 10 ** (0.015 * self.e.s.wf_gain)
+                v = np.clip((db - self.floor) * k + self.e.s.wf_zero, 0, 254).astype(np.uint8)
+                lines.append(self.pal[v])
+            for line in lines[-H:]:
                 self.img = np.roll(self.img, 1, axis=0)
-                self.img[0] = self.pal[v]
+                self.img[0] = line
             ppm = b"P6 %d %d 255\n" % (W, H) + self.img.tobytes()
             try:
                 self.photo = tk.PhotoImage(data=ppm, format="PPM")
