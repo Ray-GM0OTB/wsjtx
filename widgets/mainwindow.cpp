@@ -10608,11 +10608,27 @@ void MainWindow::on_logQSOButton_clicked()                 //Log QSO button
   Frequency logFreq = m_freqNominal + ui->TxFreqSpinBox->value();
   if (m_config.sat_log_uplink ())
     {
-      auto const rxFreq = m_freqNominal + ui->RxFreqSpinBox->value();
-      auto const uplink = static_cast<qint64> (logFreq) + m_config.sat_log_uplink_offset ();
-      // only when the dial really is on the downlink: the uplink must be a
-      // positive frequency inside an amateur band
-      if (uplink > 0 && !m_config.bands ()->find (static_cast<Frequency> (uplink)).isEmpty ())
+      // Work out the downlink dial whatever the frequency display shows:
+      //  - the downlink itself (the per-band offset applied), or
+      //  - the transverter IF read straight from the rig (e.g. 1296 MHz),
+      //    mapped through the station offset table, or
+      //  - the uplink (displayed + uplink offset lands below the display).
+      auto const bands = m_config.bands ();
+      auto const sat_offset = m_config.sat_log_uplink_offset ();
+      qint64 dial = static_cast<qint64> (m_freqNominal);
+      auto valid = [&] (qint64 f) {return f > 0 && !bands->find (static_cast<Frequency> (f)).isEmpty ();};
+      auto const if_offset = m_config.stations ()->offset_for_rig (m_freqNominal);
+      if (if_offset && m_config.stations ()->offset (static_cast<Frequency> (dial - if_offset)) == if_offset)
+        {
+          dial -= if_offset;                       // display shows the rig IF
+        }
+      else if (!valid (dial + sat_offset) && valid (dial - sat_offset))
+        {
+          dial -= sat_offset;                      // display shows the uplink
+        }
+      auto const uplink = dial + sat_offset + ui->TxFreqSpinBox->value ();
+      auto const rxFreq = dial + ui->RxFreqSpinBox->value ();
+      if (valid (uplink) && valid (rxFreq))
         {
           logFreq = static_cast<Frequency> (uplink);
           m_logDlg->presetSatellite (m_config.sat_log_name (), m_config.sat_log_mode (),
