@@ -51,28 +51,46 @@ jobs:
           python -m qo100rx --sim --nogui --no-audio --seconds 5
           python tests/test_rx.py
 
-      - name: Bundle with PyInstaller
+      - name: Bundle with PyInstaller (folder for the installer, and one stand-alone .exe)
         run: |
           BIN="$(cygpath -u "$CONDA_PREFIX")/Library/bin"
           LIBIIO="$(ls "$BIN"/libiio*.dll | head -1)"
           test -f "$LIBIIO"
           echo "libiio: $LIBIIO"
-          pyinstaller --noconfirm --windowed --name "QO-100 RX" \
-            --icon packaging/windows/qo100rx.ico \
-            --add-data "qo100rx/icon.png;qo100rx" \
-            --add-binary "$(cygpath -w "$LIBIIO");." \
-            --collect-submodules adi --hidden-import iio --collect-all sounddevice \
-            --paths . packaging/windows/run_qo100rx.py
+          OPTS=(--noconfirm --windowed --name "QO-100 RX"
+                --icon packaging/windows/qo100rx.ico
+                --add-data "qo100rx/icon.png;qo100rx"
+                --add-data "qo100rx/palettes;qo100rx/palettes"
+                --add-binary "$(cygpath -w "$LIBIIO");."
+                --collect-submodules adi --hidden-import iio --collect-all sounddevice
+                --paths .)
+          pyinstaller "${OPTS[@]}" packaging/windows/run_qo100rx.py
           ls "dist/QO-100 RX"
+          ls "dist/QO-100 RX/_internal/qo100rx/palettes" | wc -l
+          pyinstaller "${OPTS[@]}" --onefile --distpath dist-onefile --workpath build-onefile \
+            packaging/windows/run_qo100rx.py
+          ls -la dist-onefile
 
-      - name: Self-test the bundled program
+      - name: Self-test the bundled program (folder and stand-alone .exe)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\QO-100 RX\QO-100 RX.exe" `
-                 -ArgumentList "--selftest", "$PWD\selftest.txt" -Wait -PassThru
-          if (Test-Path selftest.txt) { Get-Content selftest.txt }
-          if (Test-Path "$env:APPDATA\QO-100 RX\qo100rx.log") { Get-Content "$env:APPDATA\QO-100 RX\qo100rx.log" }
-          if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+          foreach ($exe in @("dist\QO-100 RX\QO-100 RX.exe", "dist-onefile\QO-100 RX.exe")) {
+            Remove-Item selftest.txt -ErrorAction SilentlyContinue
+            Write-Host "== $exe"
+            $p = Start-Process -FilePath $exe -ArgumentList "--selftest", "$PWD\selftest.txt" -Wait -PassThru
+            if (Test-Path selftest.txt) { Get-Content selftest.txt }
+            if (Test-Path "$env:APPDATA\QO-100 RX\qo100rx.log") { Get-Content "$env:APPDATA\QO-100 RX\qo100rx.log" }
+            if ($p.ExitCode -ne 0) { throw "self-test failed for $exe ($($p.ExitCode))" }
+          }
+
+      - name: Stand-alone downloads (single .exe, and portable zip)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force standalone | Out-Null
+          Copy-Item "dist-onefile\QO-100 RX.exe" "standalone\QO-100-RX-0.1.0-win64-standalone.exe"
+          Copy-Item packaging\windows\AFTER-INSTALL.txt "dist\QO-100 RX\READ ME.txt"
+          Compress-Archive -Path "dist\QO-100 RX" -DestinationPath "standalone\QO-100-RX-0.1.0-win64-portable.zip"
+          Get-ChildItem standalone
 
       - name: Build the installer (Inno Setup)
         shell: pwsh
@@ -88,16 +106,51 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: qo100rx-windows-installer
-          path: contrib/qo100-rx/installer/*.exe
+          name: qo100rx-windows
+          path: |
+            contrib/qo100-rx/installer/*.exe
+            contrib/qo100-rx/standalone/*
 
-  release:
-    needs: [wsjtx, qo100rx]
+  # QO-100 RX is published on its own, so it does not wait for WSJT-X
+  qo100rx-release:
+    needs: qo100rx
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v7
         with:
-          pattern: "*installer*"
+          name: qo100rx-windows
+          path: files
+      - name: Publish the "qo100-rx-windows" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          find files -type f -exec mv {} files/ \; ; ls -la files
+          cat > notes.md <<'NOTES'
+          QO-100 RX for Windows 10/11 (64-bit): PlutoSDR receiver for QO-100 narrowband digital modes, for use with WSJT-X.
+
+          Pick one:
+          * **QO-100-RX-0.1.0-win64-standalone.exe**: one file, nothing to install. Double-click to run (first start takes a few seconds while it unpacks).
+          * **QO-100-RX-0.1.0-win64-portable.zip**: the same program as a folder. Unzip anywhere (a USB stick is fine) and run `QO-100 RX.exe`. Starts faster than the single file.
+          * **QO-100-RX-0.1.0-win64-setup.exe**: installer with Start-menu and desktop shortcuts and an uninstaller.
+
+          All three still need, once per PC: the PlutoSDR USB drivers (Analog Devices PlutoSDR-M2k-USB-Drivers) and VB-Audio Virtual Cable (set WSJT-X Audio Input to "CABLE Output"). Settings are kept in %APPDATA%\QO-100 RX.
+
+          Not signed by a certificate authority, so Windows SmartScreen warns on first run: More info, then Run anyway.
+          NOTES
+          gh release delete qo100-rx-windows -y --cleanup-tag || true
+          gh release create qo100-rx-windows files/*.exe files/*.zip \
+            --target "${{ github.sha }}" \
+            --title "QO-100 RX for Windows (stand-alone, portable and installer)" \
+            --notes-file notes.md
+
+  release:
+    needs: wsjtx
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: "wsjtx-*-installer"
           path: installers
           merge-multiple: true
       - name: Publish the "windows-installers" release
@@ -110,12 +163,12 @@ jobs:
           Built from the qrz-logbook-upload branch.
 
           * **wsjtx-3.0.2-qrz-win64.exe**: WSJT-X 3.0.2 with QRZ.com Logbook upload and satellite (uplink) logging. Installs like the official WSJT-X and replaces it.
-          * **QO-100-RX-0.1.0-win64-setup.exe**: PlutoSDR receiver for QO-100 NB digital modes. Needs the PlutoSDR USB drivers and VB-Audio Virtual Cable (see READ ME after install).
+          QO-100 RX for Windows is in the separate "qo100-rx-windows" release.
 
-          Both are signed locally, not by a certificate authority, so Windows SmartScreen warns on first run: More info, then Run anyway.
+          Signed locally, not by a certificate authority, so Windows SmartScreen warns on first run: More info, then Run anyway.
           NOTES
           gh release delete windows-installers -y --cleanup-tag || true
           gh release create windows-installers installers/*.exe \
             --target "${{ github.sha }}" \
-            --title "Windows installers: WSJT-X 3.0.2 QRZ + QO-100 RX" \
+            --title "Windows installer: WSJT-X 3.0.2 QRZ" \
             --notes-file notes.md

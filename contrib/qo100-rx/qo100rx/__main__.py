@@ -38,10 +38,14 @@ def main(argv=None):
         for _ in range(50):
             rx.process(src.read())
         ok = rx.lock.state == "locked" and abs(rx.lock.correction_hz - 18_334.0) < 1.0
+        from .palette import available, wsjtx_colours
+        pal_name, pal = wsjtx_colours()
+        npal = len(available())
+        ok = ok and npal >= 30 and pal.shape == (256, 3)
         import tkinter, sounddevice, iio, adi  # noqa: F401  (bundled and loadable)
         with open(a.selftest, "w") as f:
             f.write(f"{'PASS' if ok else 'FAIL'} lock={rx.lock.state} corr={rx.lock.correction_hz:.2f} "
-                    f"libiio={'.'.join(map(str, iio.version[:2]))}\n")
+                    f"libiio={'.'.join(map(str, iio.version[:2]))} palettes={npal} using={pal_name}\n")
         return 0 if ok else 1
 
     engine = Engine(load_settings(), sim=a.sim, audio=not a.no_audio)
