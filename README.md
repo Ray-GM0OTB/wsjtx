@@ -15,6 +15,12 @@ By GM0OTB. Free to use and change.
 green and red lines on the waterfall are WSJT-X's Rx and Tx offsets).
 Shown here on simulated signals.*
 
+<details><summary>Dark mode</summary>
+
+![QO-100 RX in dark mode](screenshot-dark.png)
+
+</details>
+
 ## What it does
 
 * **PlutoSDR receiver**: `ip:192.168.2.1` by default, 2.4 MS/s, covering the
@@ -29,6 +35,9 @@ Shown here on simulated signals.*
   you change the WSJT-X dial frequency within the transponder.
 * **Protects the receiver**: turns the Pluto's RF gain down to 0 dB while
   WSJT-X transmits on QO-100, and back up afterwards (can be switched off).
+* **Dark mode** (tick it at the bottom of the window; remembered next time)
+  and a **Quit** button. Quit, the window's close button, Cmd-Q and Dock →
+  Quit all stop the Pluto and audio cleanly and close the program.
 * **Waterfall in WSJT-X's colours**: uses the palette WSJT-X is set to
   (Wide Graph → Palette), all 30 WSJT-X palettes included, with WSJT-X style
   Gain and Zero sliders. WSJT-X's Rx (green) and Tx (red) offsets are marked.
