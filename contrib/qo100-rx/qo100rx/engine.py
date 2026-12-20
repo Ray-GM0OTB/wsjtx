@@ -35,6 +35,7 @@ class Settings:
     tx_gain_zero: bool = True                 # RF gain 0 dB while WSJT-X transmits
     wf_gain: int = 0                          # waterfall Gain and Zero, as in WSJT-X's Wide Graph
     wf_zero: int = 0
+    dark_mode: bool = False
 
 
 def settings_dir():
@@ -144,15 +145,11 @@ class Engine:
         self._thread.start()
 
     def stop(self):
+        """Stop receiving. Settings are saved first, so they are kept even if
+        closing the audio or the Pluto connection hangs."""
         self._stop.set()
         if self._thread:
-            self._thread.join(timeout=3)
-        if self.listener:
-            self.listener.stop()
-        for o in self.outputs.values():
-            o.close()
-        if self.source and hasattr(self.source, "close"):
-            self.source.close()
+            self._thread.join(timeout=2)
         if not self.sim:                     # never store a simulated LNB error
             self.s.last_correction_hz = self.rx.lock.correction_hz
             self.s.dial_hz = self.rx.s.dial_hz
@@ -160,6 +157,13 @@ class Engine:
                 save_settings(self.s)
             except OSError:
                 pass
+        for step in (lambda: self.listener and self.listener.stop(),
+                     *[o.close for o in self.outputs.values()],
+                     lambda: self.source and hasattr(self.source, "close") and self.source.close()):
+            try:
+                step()
+            except Exception as e:
+                print("stop:", e, flush=True)
 
     # ---- audio ----------------------------------------------------------
     def _open_outputs(self):

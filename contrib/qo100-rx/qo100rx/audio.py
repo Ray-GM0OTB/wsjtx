@@ -102,7 +102,8 @@ class Output:
 
     def close(self):
         try:
-            self.stream.stop(); self.stream.close()
+            self.stream.abort()          # stop at once, don't wait for queued audio
+            self.stream.close()
         except Exception:
             pass
 
