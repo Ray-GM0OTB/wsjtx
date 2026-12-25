@@ -20,7 +20,8 @@ from . import dsp
 from .engine import SsbEngine, save_settings
 from .icom import list_ports
 
-SPEC_H, BAND_WF_H, ZOOM_WF_H = 110, 170, 110
+SPEC_H, BAND_WF_H, ZOOM_WF_H = 110, 170, 110      # starting sizes; the window can be resized
+START_W = 1020
 PLAN_COLOURS = {"beacon": "#b23b3b", "cw": "#2f62b0", "digi": "#7b3fa8", "ssb": "#2f8a46",
                 "special": "#c9731c", "mixed": "#1f8b8f"}
 DARK = dict(bg="#1f2023", fg="#e4e4e4", dim="#9da1a8", field="#2c2e33", button="#34373c",
@@ -34,7 +35,7 @@ class App:
         self.e = engine
         self.root = root = tk.Tk()
         root.title("QO-100 SSB")
-        root.resizable(False, False)
+        root.resizable(True, True)
         try:
             self._icon = tk.PhotoImage(file=os.path.join(os.path.dirname(__file__), "icon.png"))
             root.iconphoto(True, self._icon)
@@ -44,8 +45,11 @@ class App:
         self.dark = False
         self.dim_labels = []
         self.pal_name, self.pal = wsjtx_colours()
-        self.band_img = np.zeros((BAND_WF_H, dsp.BAND_PX, 3), np.uint8)
-        self.zoom_img = np.zeros((ZOOM_WF_H, dsp.ZOOM_PX, 3), np.uint8)
+        # current display sizes (follow the window)
+        self.bw, self.zw = START_W, START_W
+        self.spec_h, self.bwf_h, self.zwf_h = SPEC_H, BAND_WF_H, ZOOM_WF_H
+        self.band_img = np.zeros((BAND_WF_H, START_W, 3), np.uint8)
+        self.zoom_img = np.zeros((ZOOM_WF_H, START_W, 3), np.uint8)
         self.band_pending, self.zoom_pending = [], []
         self.band_floor = self.zoom_floor = None
         self.spec_db = None
@@ -67,35 +71,38 @@ class App:
         self._dim(ttk.Label(root, textvariable=self.up_var, foreground="#666"), dict(anchor="w", padx=10))
 
         # ---- whole band ----------------------------------------------------------
-        bf = ttk.Frame(root); bf.pack(padx=8, pady=(4, 0))
-        self.plan = tk.Canvas(bf, width=dsp.BAND_PX, height=16, highlightthickness=0, bg=SCOPE_BG)
-        self.plan.pack()
-        self.spec = tk.Canvas(bf, width=dsp.BAND_PX, height=SPEC_H, highlightthickness=0, bg=SCOPE_BG,
+        self.scopes = ttk.Frame(root)               # packed last: takes the extra space on resize
+        sc = self.scopes
+        sc.columnconfigure(0, weight=1)
+        self.plan = tk.Canvas(sc, width=START_W, height=16, highlightthickness=0, bg=SCOPE_BG)
+        self.plan.grid(row=0, column=0, sticky="ew", pady=(4, 0))
+        self.spec = tk.Canvas(sc, width=START_W, height=SPEC_H, highlightthickness=0, bg=SCOPE_BG,
                               cursor="crosshair")
-        self.spec.pack()
-        self.bscale = tk.Canvas(bf, width=dsp.BAND_PX, height=16, highlightthickness=0)
-        self.bscale.pack()
-        self.bwf = tk.Canvas(bf, width=dsp.BAND_PX, height=BAND_WF_H, highlightthickness=0, bg="black",
+        self.spec.grid(row=1, column=0, sticky="nsew")
+        self.bscale = tk.Canvas(sc, width=START_W, height=16, highlightthickness=0)
+        self.bscale.grid(row=2, column=0, sticky="ew")
+        self.bwf = tk.Canvas(sc, width=START_W, height=BAND_WF_H, highlightthickness=0, bg="black",
                              cursor="crosshair")
-        self.bwf.pack()
+        self.bwf.grid(row=3, column=0, sticky="nsew")
         self.bwf_item = self.bwf.create_image(0, 0, anchor="nw")
         self._draw_plan()
         self._draw_band_scale()
 
         # ---- zoom ------------------------------------------------------------------
-        zf = ttk.Frame(root); zf.pack(padx=8, pady=(6, 0))
-        self.zwf = tk.Canvas(zf, width=dsp.ZOOM_PX, height=ZOOM_WF_H, highlightthickness=0, bg="black",
+        self.zwf = tk.Canvas(sc, width=START_W, height=ZOOM_WF_H, highlightthickness=0, bg="black",
                              cursor="sb_h_double_arrow")
-        self.zwf.pack()
+        self.zwf.grid(row=4, column=0, sticky="nsew", pady=(6, 0))
         self.zwf_item = self.zwf.create_image(0, 0, anchor="nw")
-        self.zscale = tk.Canvas(zf, width=dsp.ZOOM_PX, height=16, highlightthickness=0)
-        self.zscale.pack()
-        self._dim(ttk.Label(root, text="Click the band or the zoom to tune (the click goes to the middle of the "
+        self.zscale = tk.Canvas(sc, width=START_W, height=16, highlightthickness=0)
+        self.zscale.grid(row=5, column=0, sticky="ew")
+        for row, weight in ((1, SPEC_H), (3, BAND_WF_H), (4, ZOOM_WF_H)):
+            sc.rowconfigure(row, weight=weight)           # share space in the starting proportions
+        self.hint = self._dim(ttk.Label(root, text="Click the band or the zoom to tune (the click goes to the middle of the "
                                        "passband) · drag the zoom · scroll or ←/→ 10 Hz, ⇧ 100 Hz · ↑/↓ 1 kHz",
                             foreground="#666"), dict(anchor="w", padx=10))
 
         # ---- receiver controls -----------------------------------------------------
-        rc = ttk.Frame(root); rc.pack(fill="x", **pad)
+        self.rc = rc = ttk.Frame(root); rc.pack(fill="x", **pad)
         self.entry = ttk.Entry(rc, width=14)
         self.entry.pack(side="left")
         self.entry.bind("<Return>", lambda ev: self.tune_entry())
@@ -123,7 +130,7 @@ class App:
         self.meter_bar = self.meter.create_rectangle(0, 0, 0, 12, fill="#2a2", outline="")
 
         # ---- IC-9700 and Pluto -----------------------------------------------------
-        low = ttk.Frame(root); low.pack(fill="x", **pad)
+        self.low = low = ttk.Frame(root); low.pack(fill="x", **pad)
         rg = ttk.LabelFrame(low, text="IC-9700 (CAT)"); rg.pack(side="left", fill="both", expand=True)
         ttk.Label(rg, text="Port").grid(row=0, column=0, sticky="w", padx=4, pady=2)
         ports = list_ports()
@@ -189,7 +196,7 @@ class App:
         self.status_var = tk.StringVar()
         self.status_lbl = ttk.Label(root, textvariable=self.status_var, foreground="#444", wraplength=1000)
         self.status_lbl.pack(fill="x", padx=10, pady=(2, 2))
-        bar = ttk.Frame(root); bar.pack(fill="x", padx=8, pady=(0, 8))
+        self.bar = bar = ttk.Frame(root); bar.pack(fill="x", padx=8, pady=(0, 8))
         self.dark_var = tk.BooleanVar(value=engine.s.dark_mode)
         ttk.Checkbutton(bar, text="Dark mode", variable=self.dark_var, command=self.toggle_dark).pack(side="left")
         ttk.Label(bar, text="Waterfall gain").pack(side="left", padx=(16, 0))
@@ -231,6 +238,29 @@ class App:
         except (ValueError, OSError):
             pass
 
+        # layout for resizing: controls stay at the bottom at their natural size,
+        # the spectrum and waterfalls take whatever space is left
+        for w, opts in ((self.bar, dict(fill="x", padx=8, pady=(0, 8))),
+                        (self.status_lbl, dict(fill="x", padx=10, pady=(2, 2))),
+                        (self.low, pad | dict(fill="x")), (self.rc, pad | dict(fill="x")),
+                        (self.hint, dict(anchor="w", padx=10))):
+            w.pack_forget()
+            w.pack(side="bottom", **opts)
+        self.scopes.pack(side="top", fill="both", expand=True, padx=8)
+        for c in (self.plan, self.spec, self.bscale, self.bwf, self.zwf, self.zscale):
+            c.bind("<Configure>", self._resized, add="+")
+        self.status_lbl.bind("<Configure>", lambda ev: self.status_lbl.configure(wraplength=max(300, ev.width - 10)))
+        root.update_idletasks()
+        w0, h0 = root.winfo_reqwidth(), root.winfo_reqheight()
+        controls_h = sum(x.winfo_reqheight() for x in (self.bar, self.status_lbl, self.low, self.rc, self.hint))
+        controls_w = max(x.winfo_reqwidth() for x in (self.bar, self.low, self.rc)) + 16
+        root.geometry(f"{w0}x{h0}")
+        for c, h in ((self.spec, 40), (self.bwf, 50), (self.zwf, 40)):
+            c.configure(height=h, width=200)
+        for c in (self.plan, self.bscale, self.zscale):
+            c.configure(width=200)
+        root.minsize(controls_w, controls_h + 80 + 210)
+
         self._light = self._remember_light()
         if engine.s.dark_mode:
             self.apply_theme(True)
@@ -258,6 +288,51 @@ class App:
     def _passband(self):
         return dsp.FILTERS.get(self.e.rx.filt_name, dsp.FILTERS["2.7 kHz"])
 
+    def bx(self, hz):
+        return dsp.band_x(hz, self.bw)
+
+    def zx(self, hz):
+        return (hz - self.zoom_center) / dsp.ZOOM_SPAN * self.zw + self.zw / 2
+
+    @staticmethod
+    def _rescale(img, h, w):
+        """Waterfall history to a new size: stretched across (frequency), but
+        rows are kept or cut (time keeps its scale; a taller window shows
+        more history as it comes in)."""
+        if img.shape[0] == h and img.shape[1] == w:
+            return img
+        cols = (np.arange(w) * img.shape[1] // max(w, 1)).clip(0, img.shape[1] - 1)
+        out = np.zeros((h, w, 3), np.uint8)
+        n = min(h, img.shape[0])
+        out[:n] = img[:n][:, cols]
+        return out
+
+    def _resized(self, ev):
+        if not getattr(self, "_relayout_pending", False):
+            self._relayout_pending = True
+            self.root.after_idle(self._relayout)
+
+    def _relayout(self):
+        """The window changed size: take every display's new size, then redraw."""
+        self._relayout_pending = False
+        bw, bh = max(self.bwf.winfo_width(), 50), max(self.bwf.winfo_height(), 8)
+        zw, zh = max(self.zwf.winfo_width(), 50), max(self.zwf.winfo_height(), 8)
+        if (bw, bh) != (self.bw, self.bwf_h) or self.band_img.shape[:2] != (bh, bw):
+            self.bw, self.bwf_h = bw, bh
+            self.band_img = self._rescale(self.band_img, bh, bw)
+            self.spec_db = None
+            self.bphoto = self._photo(self.band_img)
+            self.bwf.itemconfigure(self.bwf_item, image=self.bphoto)
+        if (zw, zh) != (self.zw, self.zwf_h) or self.zoom_img.shape[:2] != (zh, zw):
+            self.zw, self.zwf_h = zw, zh
+            self.zoom_img = self._rescale(self.zoom_img, zh, zw)
+            self.zphoto = self._photo(self.zoom_img)
+            self.zwf.itemconfigure(self.zwf_item, image=self.zphoto)
+        self.spec_h = max(self.spec.winfo_height(), 8)
+        self._draw_plan()
+        self._draw_band_scale()
+        self._draw_zoom_scale()
+
     # ---- tuning --------------------------------------------------------------------
     def tune(self, hz):
         self.e.set_dial(int(hz))
@@ -265,14 +340,14 @@ class App:
 
     def click_band(self, x):
         lo, hi = self._passband()
-        f = dsp.x_band(x + 0.5) - (lo + hi) / 2
+        f = dsp.x_band(x + 0.5, self.bw) - (lo + hi) / 2
         self.tune(round(f / 100.0) * 100)
 
     def click_zoom(self, x):
         if self.zoom_center is None:
             return
         lo, hi = self._passband()
-        f = self.zoom_center + (x + 0.5 - dsp.ZOOM_PX / 2) * dsp.ZOOM_SPAN / dsp.ZOOM_PX - (lo + hi) / 2
+        f = self.zoom_center + (x + 0.5 - self.zw / 2) * dsp.ZOOM_SPAN / self.zw - (lo + hi) / 2
         self.tune(round(f / 10.0) * 10)
 
     def step(self, hz):
@@ -349,7 +424,7 @@ class App:
         c = self.plan
         c.delete("all")
         for a, b, kind, label in dsp.BANDPLAN:
-            x0, x1 = dsp.band_x(a), dsp.band_x(b)
+            x0, x1 = self.bx(a), self.bx(b)
             c.create_rectangle(x0, 0, x1, 16, fill=PLAN_COLOURS[kind], outline=SCOPE_BG)
             if label and x1 - x0 > 7 * len(label):
                 c.create_text((x0 + x1) / 2, 8, text=label, fill="white", font=("Helvetica", 9))
@@ -359,7 +434,7 @@ class App:
         c.delete("all")
         fg = DARK["fg"] if self.dark else "black"
         for khz in range(500, 1001, 10):
-            x = dsp.band_x(10_489_000_000 + khz * 1000)
+            x = self.bx(10_489_000_000 + khz * 1000)
             big = khz % 50 == 0
             c.create_line(x, 0, x, 5 if big else 3, fill=fg)
             if big:
@@ -377,16 +452,16 @@ class App:
         f0 = self.zoom_center - dsp.ZOOM_SPAN / 2
         k = int(np.ceil(f0 / 1000.0))
         while k * 1000 <= f0 + dsp.ZOOM_SPAN:
-            x = (k * 1000 - f0) / dsp.ZOOM_SPAN * dsp.ZOOM_PX
+            x = (k * 1000 - f0) / dsp.ZOOM_SPAN * self.zw
             big = k % 5 == 0
             c.create_line(x, 0, x, 5 if big else 3, fill=fg)
             if big:
-                c.create_text(min(max(x, 30), dsp.ZOOM_PX - 30), 11, text=f".{(k % 1000):03d}.0",
+                c.create_text(min(max(x, 30), self.zw - 30), 11, text=f".{(k % 1000):03d}.0",
                               fill=fg, font=("Menlo", 9))
             k += 1
 
-    def _colour(self, rows, floor_attr):
-        p = np.mean(rows, axis=0)
+    def _colour(self, rows, floor_attr, width):
+        p = dsp.resample(np.mean(rows, axis=0), width)
         db = 10 * np.log10(p)
         floor = float(np.percentile(db, 20))
         old = getattr(self, floor_attr)
@@ -414,11 +489,14 @@ class App:
             self.band_pending.extend(brows)
             new = []
             while len(self.band_pending) >= 2:
-                line, db, floor = self._colour(self.band_pending[:2], "band_floor")
+                line, db, floor = self._colour(self.band_pending[:2], "band_floor", self.bw)
                 del self.band_pending[:2]
                 new.append(line)
-                self.spec_db = db if self.spec_db is None else 0.5 * self.spec_db + 0.5 * db
-            for line in new[-BAND_WF_H:]:
+                self.spec_db = db if (self.spec_db is None or len(self.spec_db) != len(db)) \
+                    else 0.5 * self.spec_db + 0.5 * db
+            for line in new[-self.bwf_h:]:
+                if len(line) != self.band_img.shape[1]:
+                    continue                       # window was resized meanwhile
                 self.band_img = np.roll(self.band_img, 1, axis=0)
                 self.band_img[0] = line
             if new:
@@ -432,7 +510,7 @@ class App:
                 del self.zoom_pending[:2]
                 if self.zoom_center is not None and c1 != self.zoom_center:
                     # retuned: slide the history so old signals stay at their frequency
-                    shift = int(round((self.zoom_center - c1) / dsp.ZOOM_SPAN * dsp.ZOOM_PX))
+                    shift = int(round((self.zoom_center - c1) / dsp.ZOOM_SPAN * self.zw))
                     self.zoom_img = np.roll(self.zoom_img, shift, axis=1)
                     if shift > 0:
                         self.zoom_img[:, :shift] = 24
@@ -443,9 +521,11 @@ class App:
                 elif self.zoom_center is None:
                     self.zoom_center = c1
                     self._draw_zoom_scale()
-                line, _, _ = self._colour([r1] if c0 != c1 else [r0, r1], "zoom_floor")
+                line, _, _ = self._colour([r1] if c0 != c1 else [r0, r1], "zoom_floor", self.zw)
                 new.append(line)
-            for line in new[-ZOOM_WF_H:]:
+            for line in new[-self.zwf_h:]:
+                if len(line) != self.zoom_img.shape[1]:
+                    continue
                 self.zoom_img = np.roll(self.zoom_img, 1, axis=0)
                 self.zoom_img[0] = line
             if new:
@@ -454,36 +534,36 @@ class App:
         # spectrum trace, passband and beacons
         s = self.spec
         s.delete("dyn")
-        x0, x1 = dsp.band_x(dial + lo), dsp.band_x(dial + hi)
-        s.create_rectangle(x0 - 1, 0, x1 + 1, SPEC_H, fill="#24406b", outline="", tags="dyn")
+        H, W = self.spec_h, self.bw
+        x0, x1 = self.bx(dial + lo), self.bx(dial + hi)
+        s.create_rectangle(x0 - 1, 0, x1 + 1, H, fill="#24406b", outline="", tags="dyn")
         if self.spec_db is not None and self.band_floor is not None:
             top = self.band_floor + 45
-            ys = SPEC_H - (self.spec_db - (self.band_floor - 5)) / 50.0 * SPEC_H
-            ys = np.clip(ys, 1, SPEC_H)
+            ys = H - (self.spec_db - (self.band_floor - 5)) / 50.0 * H
+            ys = np.clip(ys, 1, H)
             for d in (10, 20, 30, 40):
-                y = SPEC_H - (d + 5) / 50.0 * SPEC_H
-                s.create_line(0, y, dsp.BAND_PX, y, fill="#1d2733", tags="dyn")
-            pts = np.empty(2 * dsp.BAND_PX)
-            pts[0::2] = np.arange(dsp.BAND_PX) + 0.5
+                y = H - (d + 5) / 50.0 * H
+                s.create_line(0, y, W, y, fill="#1d2733", tags="dyn")
+            pts = np.empty(2 * len(ys))
+            pts[0::2] = np.arange(len(ys)) + 0.5
             pts[1::2] = ys
             s.create_line(*pts.tolist(), fill="#7fd1ff", width=1, tags="dyn")
             del top
         for f in dsp.BEACONS:
-            x = dsp.band_x(f)
+            x = self.bx(f)
             s.create_polygon(x - 4, 0, x + 4, 0, x, 7, fill="#ff5a5a", outline="", tags="dyn")
-        s.create_line((x0 + x1) / 2, 0, (x0 + x1) / 2, SPEC_H, fill="#ffd24a", tags="dyn")
+        s.create_line((x0 + x1) / 2, 0, (x0 + x1) / 2, H, fill="#ffd24a", tags="dyn")
         b = self.bwf
         b.delete("dyn")
         for x in (x0, x1):
-            b.create_line(x, 0, x, BAND_WF_H, fill="#ffd24a", tags="dyn")
+            b.create_line(x, 0, x, self.bwf_h, fill="#ffd24a", tags="dyn")
         z = self.zwf
         z.delete("dyn")
         if self.zoom_center is not None:
-            def zx(f):
-                return (f - self.zoom_center) / dsp.ZOOM_SPAN * dsp.ZOOM_PX + dsp.ZOOM_PX / 2
-            z.create_line(zx(dial), 0, zx(dial), ZOOM_WF_H, fill="#ff5a5a", dash=(4, 3), tags="dyn")
+            zx = self.zx
+            z.create_line(zx(dial), 0, zx(dial), self.zwf_h, fill="#ff5a5a", dash=(4, 3), tags="dyn")
             for f in (dial + lo, dial + hi):
-                z.create_line(zx(f), 0, zx(f), ZOOM_WF_H, fill="#ffd24a", tags="dyn")
+                z.create_line(zx(f), 0, zx(f), self.zwf_h, fill="#ffd24a", tags="dyn")
 
     # ---- periodic refresh ----------------------------------------------------------
     def poll(self):

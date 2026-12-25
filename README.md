@@ -42,6 +42,7 @@ Shown here on simulated signals.*
   you change the WSJT-X dial frequency within the transponder.
 * **Protects the receiver**: turns the Pluto's RF gain down to 0 dB while
   WSJT-X transmits on QO-100, and back up afterwards (can be switched off).
+* **Resizable window**: drag the corner to make the waterfall bigger.
 * **Dark mode** (tick it at the bottom of the window; remembered next time)
   and a **Quit** button. Quit, the window's close button, Cmd-Q and Dock →
   Quit all stop the Pluto and audio cleanly and close the program.
@@ -176,6 +177,9 @@ the IC-9700 to the matching uplink frequency:
 * **Voice receiver**: USB with 1.8, 2.4, 2.7 or 3.0 kHz filters, and an AGC
   made for speech that keeps empty frequencies quiet. Audio goes to the Mac's
   speakers or any output you choose.
+* **Resizable window**: the spectrum and both waterfalls grow with the window
+  (the spectra are computed at 250 Hz and 12.5 Hz resolution, so a bigger
+  window shows more detail).
 * Dark mode and Quit, as in QO-100 RX. The waterfall uses WSJT-X's palette.
 
 ### Before you start

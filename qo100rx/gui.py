@@ -16,7 +16,8 @@ from .engine import Engine, save_settings
 from .palette import wsjtx_colours
 
 PRESETS = [("FT8", 10_489_540_000), ("Q65-60A", 10_489_545_000), ("FT4 / contest", 10_489_870_000)]
-W, H = 300, 110            # waterfall: 0..3000 Hz in 10 Hz columns
+W, H = 300, 110            # waterfall: 0..3000 Hz in 10 Hz columns; starting height
+H_MAX = 1200               # history kept, so a taller window shows more
 
 # dark mode colours (light mode keeps the system look)
 DARK = dict(bg="#1f2023", fg="#e4e4e4", dim="#9da1a8", field="#2c2e33", button="#34373c",
@@ -36,7 +37,7 @@ class App:
         self.e = engine
         self.root = root = tk.Tk()
         root.title("QO-100 RX")
-        root.resizable(False, False)
+        root.resizable(True, True)
         try:                                       # window and Dock icon
             import os
             self._icon = tk.PhotoImage(file=os.path.join(os.path.dirname(__file__), "icon.png"))
@@ -44,7 +45,8 @@ class App:
         except tk.TclError:
             pass
         self.pal_name, self.pal = wsjtx_colours()     # the palette WSJT-X uses
-        self.img = np.zeros((H, W, 3), dtype=np.uint8)
+        self.img = np.zeros((H_MAX, W, 3), dtype=np.uint8)
+        self.cw, self.ch = W * 2, H              # waterfall size on screen (follows the window)
         self.floor = None
         self.pending = []                               # rows waiting to be averaged
         self.dim_labels = []                            # grey labels: (widget, light colour)
@@ -82,14 +84,14 @@ class App:
         self.lock2_var = tk.StringVar()
         self._dim(ttk.Label(root, textvariable=self.lock2_var, foreground="#555"), pack=dict(anchor="w", padx=10))
 
-        wf = ttk.Frame(root); wf.pack(**pad)
+        wf = ttk.Frame(root); wf.pack(fill="both", expand=True, **pad)
         self.wf = tk.Canvas(wf, width=W * 2, height=H, bg="black", highlightthickness=0)
-        self.wf.pack()
+        self.wf.pack(fill="both", expand=True)
         self.photo = tk.PhotoImage(width=W, height=H)
         self.photo2 = None
         self.wf_img = self.wf.create_image(0, 0, anchor="nw")
         self.scale = scale = tk.Canvas(wf, width=W * 2, height=14, highlightthickness=0)
-        scale.pack()
+        scale.pack(fill="x")
         wfc = ttk.Frame(wf); wfc.pack(fill="x")
         ttk.Label(wfc, text="Gain").pack(side="left")
         self.wf_gain = tk.Scale(wfc, from_=-50, to=50, orient="horizontal", length=150, showvalue=True,
@@ -102,10 +104,9 @@ class App:
         self.wf_zero.set(engine.s.wf_zero)
         self.wf_zero.pack(side="left")
         self._dim(ttk.Label(wfc, text=f"Palette: {self.pal_name} (as WSJT-X)", foreground="#666"), pack=dict(side="right"))
-        for f in range(0, 3001, 500):
-            x = f / 10 * 2
-            scale.create_line(x, 0, x, 4)
-            scale.create_text(min(max(x, 10), W * 2 - 14), 9, text=str(f), font=("Menlo", 8))
+        self.scale_fg = "black"
+        self._draw_scale()
+        self.wf.bind("<Configure>", self._wf_resized)
         self.markers = []
 
         au = ttk.Frame(root); au.pack(fill="x", **pad)
@@ -183,6 +184,9 @@ class App:
         except (ValueError, OSError):
             pass
 
+        root.update_idletasks()
+        root.minsize(root.winfo_reqwidth(), root.winfo_reqheight())
+        self.status_lbl.bind("<Configure>", lambda ev: self.status_lbl.configure(wraplength=max(300, ev.width - 10)))
         self._light = self._remember_light()
         if engine.s.dark_mode:
             self.apply_theme(True)
@@ -335,6 +339,7 @@ class App:
             self.meter.configure(background=c["meter"])
             for lbl, _ in self.dim_labels:
                 lbl.configure(foreground=c["dim"])
+            self.scale_fg = c["fg"]
             self.scale.itemconfigure("all", fill=c["fg"])
         else:
             st.theme_use(self._light["theme"])
@@ -347,6 +352,7 @@ class App:
                     pass
             for lbl, col in self.dim_labels:
                 lbl.configure(foreground=col)
+            self.scale_fg = "black"
             self.scale.itemconfigure("all", fill="black")
         self.dark = dark
 
@@ -407,24 +413,44 @@ class App:
                 k = 7.3 * 10 ** (0.015 * self.e.s.wf_gain)
                 v = np.clip((db - self.floor) * k + self.e.s.wf_zero, 0, 254).astype(np.uint8)
                 lines.append(self.pal[v])
-            for line in lines[-H:]:
+            for line in lines[-H_MAX:]:
                 self.img = np.roll(self.img, 1, axis=0)
                 self.img[0] = line
-            ppm = b"P6 %d %d 255\n" % (W, H) + self.img.tobytes()
-            try:
-                self.photo = tk.PhotoImage(data=ppm, format="PPM")
-            except tk.TclError:          # older Tk: PPM only as base64
-                import base64
-                self.photo = tk.PhotoImage(data=base64.b64encode(ppm), format="PPM")
-            self.photo2 = self.photo.zoom(2, 1)
-            self.wf.itemconfigure(self.wf_img, image=self.photo2)
+            self._render()
         for m in self.markers:
             self.wf.delete(m)
         self.markers = []
         if st is not None and time.time() - st.seen < 30 and st.mode:
             for df, col in ((st.rx_df, "#3f3"), (st.tx_df, "#f44")):
-                x = df / 10 * 2
-                self.markers.append(self.wf.create_line(x, 0, x, H, fill=col, dash=(3, 3)))
+                x = df / 10 * self.cw / W
+                self.markers.append(self.wf.create_line(x, 0, x, self.ch, fill=col, dash=(3, 3)))
+
+    def _render(self):
+        """Draw the newest rows of the history at the waterfall's current size."""
+        cw, ch = max(self.cw, 10), max(min(self.ch, H_MAX), 4)
+        cols = np.arange(cw) * W // cw
+        img = np.ascontiguousarray(self.img[:ch][:, cols])
+        ppm = b"P6 %d %d 255\n" % (cw, ch) + img.tobytes()
+        try:
+            self.photo2 = tk.PhotoImage(data=ppm, format="PPM")
+        except tk.TclError:          # older Tk: PPM only as base64
+            import base64
+            self.photo2 = tk.PhotoImage(data=base64.b64encode(ppm), format="PPM")
+        self.wf.itemconfigure(self.wf_img, image=self.photo2)
+
+    def _draw_scale(self):
+        sc = self.scale
+        sc.delete("all")
+        w = self.cw
+        for f in range(0, 3001, 500):
+            x = f / 3000 * w
+            sc.create_line(x, 0, x, 4, fill=self.scale_fg)
+            sc.create_text(min(max(x, 10), w - 14), 9, text=str(f), font=("Menlo", 8), fill=self.scale_fg)
+
+    def _wf_resized(self, ev):
+        self.cw, self.ch = max(ev.width, 10), max(ev.height, 4)
+        self._draw_scale()
+        self._render()
 
     def run(self):
         self.root.mainloop()

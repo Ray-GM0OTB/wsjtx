@@ -16,9 +16,9 @@ from qo100rx import dsp as base
 from qo100rx.dsp import AUDIO_FS, DL_CENTER, FS, FirDecimator, Nco, lowpass
 
 BAND = (10_489_495_000, 10_490_005_000)     # displayed: lower beacon .. upper beacon, a little margin
-BAND_PX = 1020                               # 500 Hz per pixel
+BAND_PX = 2040                               # spectrum points across the band (250 Hz each)
 ZOOM_SPAN = 25_500                           # Hz across the zoom display
-ZOOM_PX = 1020                               # 25 Hz per pixel
+ZOOM_PX = 2040                               # spectrum points across the zoom (12.5 Hz each)
 FILTERS = {"1.8 kHz": (300, 2100), "2.4 kHz": (300, 2700), "2.7 kHz": (200, 2900), "3.0 kHz": (150, 3150)}
 
 # AMSAT-DL NB transponder band plan (downlink, Hz)
@@ -39,12 +39,25 @@ BANDPLAN = [
 BEACONS = [10_489_500_000, 10_489_750_000, 10_490_000_000]
 
 
-def band_x(hz: float) -> float:
-    return (hz - BAND[0]) / (BAND[1] - BAND[0]) * BAND_PX
+def band_x(hz: float, width: float = BAND_PX) -> float:
+    return (hz - BAND[0]) / (BAND[1] - BAND[0]) * width
 
 
-def x_band(x: float) -> float:
-    return BAND[0] + x / BAND_PX * (BAND[1] - BAND[0])
+def x_band(x: float, width: float = BAND_PX) -> float:
+    return BAND[0] + x / width * (BAND[1] - BAND[0])
+
+
+def resample(power: np.ndarray, width: int) -> np.ndarray:
+    """Spectrum points to display pixels: average when shrinking, repeat when
+    the window is wider than the spectrum."""
+    n = len(power)
+    if width == n:
+        return power
+    if width < n:
+        edges = np.linspace(0, n, width + 1).astype(int)
+        sums = np.add.reduceat(power, edges[:-1])
+        return sums / np.maximum(np.diff(edges), 1)
+    return power[(np.arange(width) * n // width)]
 
 
 def pooled(power: np.ndarray, bin0_hz: float, bin_hz: float, edges_hz: np.ndarray) -> np.ndarray:
