@@ -9,6 +9,13 @@ controlled by WSJT-X as normal.
 
 By GM0OTB. Free to use and change.
 
+Two apps are included:
+
+* **QO-100 RX**: FT8/FT4/Q65 receive audio for WSJT-X (below).
+* **QO-100 SSB**: the whole transponder on screen, USB voice to your
+  speakers, and click-to-tune that also tunes your IC-9700 over CAT
+  ([QO-100 SSB](#qo-100-ssb-voice-with-the-ic-9700)).
+
 ![QO-100 RX locked to the beacon, following WSJT-X on 10489.540 FT8](screenshot.png)
 
 *Locked to the beacon and following WSJT-X on 10489.540 MHz FT8 (the
@@ -81,7 +88,7 @@ program can use it at a time.
 
    Restart the Mac afterwards so BlackHole appears as a sound device.
 
-4. **Build and install the app.** In Terminal:
+4. **Build and install the apps.** In Terminal:
 
    ```
    bash ~/qo100-rx/setup.sh
@@ -89,8 +96,9 @@ program can use it at a time.
 
    (Change the path if you put the folder somewhere else.) The first run
    downloads the Python libraries, which takes a few minutes. It then builds
-   **QO-100 RX.app** with its icon and copies it to **Applications**. Run
-   the same command again at any time to update or repair it.
+   **QO-100 RX.app** and **QO-100 SSB.app** with their icons and copies them
+   to **Applications**. Run the same command again at any time to update or
+   repair them.
 
 5. **Start QO-100 RX** from Applications or Launchpad. The first time, macOS
    may say it can't check the app: open **System Settings → Privacy &
@@ -135,6 +143,74 @@ The window also lets you:
 * Change the Pluto **Address** (for example `ip:pluto.local` or a `usb:` URI) and
   the **RF gain** (automatic slow/fast attack or manual).
 
+## QO-100 SSB (voice, with the IC-9700)
+
+![QO-100 SSB: whole transponder, zoom and IC-9700 control (dark mode)](screenshot-ssb.png)
+
+*Shown on simulated signals.*
+
+QO-100 SSB receives the whole NB transponder with the PlutoSDR and sends
+the IC-9700 to the matching uplink frequency:
+
+* **Whole band at once**: spectrum and waterfall from the lower CW beacon
+  (10489.500) to the upper beacon (10490.000), with the AMSAT-DL band plan
+  above it (CW, digimodes, SSB, beacons, emergency, mixed/contest).
+* **Zoom waterfall**: ±12.7 kHz around where you are tuned, 25 Hz per
+  pixel, with the passband (yellow) and carrier (red) marked.
+* **Click to tune**: click a signal in the band or the zoom and it lands in
+  the middle of the passband. Drag on the zoom to fine-tune. Scroll, or use
+  ←/→ for 10 Hz steps (with Shift, 100 Hz) and ↑/↓ for 1 kHz steps. You
+  can also type a downlink (10489.xxx), uplink (2400.xxx) or IC-9700
+  (1296.xxx) frequency.
+* **Beacon lock**: the same lock as QO-100 RX. It finds the middle PSK
+  beacon, corrects the LNB error and follows its drift, so the display and
+  the frequencies shown are the true downlink.
+* **IC-9700 over CAT (CI-V)**: every retune also sets the IC-9700 to
+  *downlink − 8089.5 MHz − up-converter LO* (1104 MHz for your 23 cm
+  up-converter), in USB. Turning the IC-9700's dial moves the receiver too
+  (can be switched off). The window shows the radio's frequency and when
+  it transmits.
+* **TX correction**: if your own signal comes back off frequency (the
+  up-converter or IC-9700 is a little off), set the correction once and
+  every transmission is put right.
+* **Voice receiver**: USB with 1.8, 2.4, 2.7 or 3.0 kHz filters, and an AGC
+  made for speech that keeps empty frequencies quiet. Audio goes to the Mac's
+  speakers or any output you choose.
+* Dark mode and Quit, as in QO-100 RX. The waterfall uses WSJT-X's palette.
+
+### Before you start
+
+* QO-100 SSB and QO-100 RX both use the Pluto, so run one at a time.
+* WSJT-X and QO-100 SSB can't share the IC-9700's CAT port: quit WSJT-X (or
+  close its radio connection) first.
+* On the IC-9700:
+  * Put the **23 cm band on MAIN** and switch satellite mode off.
+  * Set **CI-V USB Baud Rate** to 19200 (or Auto), and the **CI-V address**
+    to A2, the default.
+  * Turn **CI-V Transceive** on, so the receiver follows the dial at once
+    (it is also checked four times a second).
+
+### Using it
+
+1. Start **QO-100 SSB** from Applications. Wait for the green dot and
+   **Locked**.
+2. In **IC-9700 (CAT)**, pick the port (`/dev/cu.usbserial-…`; yours is
+   already filled in) and click **Connect**. The line under it shows the
+   radio's frequency once it answers.
+3. Click a station on the waterfall, then refine with the zoom. The IC-9700
+   follows, so you can call straight away on the same frequency.
+
+**Calibrating the TX correction** (once): with low power on a clear
+frequency in the SSB segment, transmit a steady 1 kHz whistle or tone. On
+the zoom it should sit 1 kHz to the right of the red carrier line. If it
+is, for example, 300 Hz too far right, set **TX correction** to −300 (the
+− and + buttons step 10 Hz). Keep transmissions short and below the
+beacon's level, as the band plan asks.
+
+Settings are kept in `~/Library/Application Support/QO-100 SSB/`, and the
+log in `~/Library/Logs/QO-100 SSB.log`. To try it without the hardware
+(simulated band and simulated IC-9700): `python -m qo100ssb --sim`.
+
 ## Troubleshooting
 
 * **"No Pluto"**: check that the Pluto is plugged in and that
@@ -174,9 +250,19 @@ All of it is Python, in `qo100rx/`:
 | `gui.py` | The window (Tk) |
 | `sim.py` | Simulated Pluto signal for testing |
 
+QO-100 SSB, in `qo100ssb/`, uses the receiver above and adds:
+
+| File | What it does |
+| --- | --- |
+| `dsp.py` | Voice filter and AGC, whole-band and zoom spectra, band plan |
+| `icom.py` | IC-9700 CI-V control (frequency, USB, TX state) and a simulated IC-9700 |
+| `engine.py` | Pluto, audio, spectra and two-way frequency sync with the radio |
+| `gui.py` | The window |
+| `sim.py` | Simulated transponder: beacons, CW, FT8 and SSB stations |
+
 `setup.sh` creates the conda environment `qo100rx` (python 3.12, numpy,
-scipy, pyadi-iio, libiio, sounddevice, tk from conda-forge) and builds the
-app bundle.
+scipy, pyadi-iio, libiio, sounddevice, tk, pyserial from conda-forge) and
+builds and installs both apps.
 
 The Windows build files (`packaging/windows`) are used by the Windows
 installer workflow in [Ray-GM0OTB/wsjtx](https://github.com/Ray-GM0OTB/wsjtx/tree/qrz-logbook-upload).

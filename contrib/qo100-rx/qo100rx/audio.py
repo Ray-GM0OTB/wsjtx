@@ -118,6 +118,17 @@ def output_devices():
 
 def find_device(name: str):
     import sounddevice as sd
+    if not name:                                   # empty: the system's default output
+        try:
+            d = sd.default.device[1]
+            if d is not None and d >= 0:
+                return int(d)
+        except Exception:
+            pass
+        for i, d in enumerate(sd.query_devices()):
+            if d["max_output_channels"] > 0:
+                return i
+        return None
     for i, d in enumerate(sd.query_devices()):
         if d["max_output_channels"] > 0 and d["name"] == name:
             return i
