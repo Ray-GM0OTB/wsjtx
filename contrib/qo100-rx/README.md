@@ -9,13 +9,6 @@ controlled by WSJT-X as normal.
 
 By GM0OTB. Free to use and change.
 
-Two apps are included:
-
-* **QO-100 RX**: FT8/FT4/Q65 receive audio for WSJT-X (below).
-* **QO-100 SSB**: the whole transponder on screen, USB voice to your
-  speakers, and click-to-tune that also tunes your IC-9700 over CAT
-  ([QO-100 SSB](#qo-100-ssb-voice-with-the-ic-9700)).
-
 ![QO-100 RX locked to the beacon, following WSJT-X on 10489.540 FT8](screenshot.png)
 
 *Locked to the beacon and following WSJT-X on 10489.540 MHz FT8 (the
@@ -42,7 +35,6 @@ Shown here on simulated signals.*
   you change the WSJT-X dial frequency within the transponder.
 * **Protects the receiver**: turns the Pluto's RF gain down to 0 dB while
   WSJT-X transmits on QO-100, and back up afterwards (can be switched off).
-* **Resizable window**: drag the corner to make the waterfall bigger.
 * **Dark mode** (tick it at the bottom of the window; remembered next time)
   and a **Quit** button. Quit, the window's close button, Cmd-Q and Dock →
   Quit all stop the Pluto and audio cleanly and close the program.
@@ -65,19 +57,6 @@ Close OpenHamShack or any other program that uses the Pluto. Only one
 program can use it at a time.
 
 ## Install
-
-**Quickest (Apple Silicon Macs):** download `QO-100-RX-…-macOS-AppleSilicon.dmg`
-and/or `QO-100-SSB-…-macOS-AppleSilicon.dmg` from the
-[macos release](https://github.com/Ray-GM0OTB/qo100-rx/releases/tag/macos),
-open it and drag the app onto Applications. Python and the PlutoSDR, audio
-and serial libraries are inside the app. On first start, if macOS says it
-can't check the app, open **System Settings → Privacy & Security** and click
-**Open Anyway**. QO-100 RX still needs BlackHole 2ch (step 3 below) for
-WSJT-X. The DMGs are rebuilt automatically when the code changes
-(`packaging/macos/build_dmg.sh`, run by the "macOS DMGs" workflow).
-
-**Or build from source** (any Mac, also Intel):
-
 
 1. **Get the program.** Either download it: on
    <https://github.com/Ray-GM0OTB/qo100-rx> click **Code → Download ZIP**,
@@ -102,7 +81,7 @@ WSJT-X. The DMGs are rebuilt automatically when the code changes
 
    Restart the Mac afterwards so BlackHole appears as a sound device.
 
-4. **Build and install the apps.** In Terminal:
+4. **Build and install the app.** In Terminal:
 
    ```
    bash ~/qo100-rx/setup.sh
@@ -110,9 +89,8 @@ WSJT-X. The DMGs are rebuilt automatically when the code changes
 
    (Change the path if you put the folder somewhere else.) The first run
    downloads the Python libraries, which takes a few minutes. It then builds
-   **QO-100 RX.app** and **QO-100 SSB.app** with their icons and copies them
-   to **Applications**. Run the same command again at any time to update or
-   repair them.
+   **QO-100 RX.app** with its icon and copies it to **Applications**. Run
+   the same command again at any time to update or repair it.
 
 5. **Start QO-100 RX** from Applications or Launchpad. The first time, macOS
    may say it can't check the app: open **System Settings → Privacy &
@@ -157,141 +135,6 @@ The window also lets you:
 * Change the Pluto **Address** (for example `ip:pluto.local` or a `usb:` URI) and
   the **RF gain** (automatic slow/fast attack or manual).
 
-## Sharing the IC-9700: QO-100 RX leads, WSJT-X follows
-
-Only one program can hold the IC-9700's CAT port, so the radio is shared
-through Hamlib's **rigctld** (installed with Hamlib: `brew install hamlib`).
-rigctld owns the port and serves it on 127.0.0.1:4532; WSJT-X, QO-100 RX and
-QO-100 SSB all talk to the radio through it, at the same time.
-
-* **QO-100 RX leads**: with "Put the IC-9700 on this frequency (WSJT-X
-  follows)" ticked, QO-100 RX sets the IC-9700 to its frequency when it
-  starts and whenever you tune it (FT8 / Q65 / FT4 buttons or the entry).
-  WSJT-X reads the radio and follows within a second or two. So after a
-  voice session in QO-100 SSB, starting QO-100 RX brings the radio and
-  WSJT-X back to FT8.
-* **Follow WSJT-X** ticked: a digital-mode frequency you pick in WSJT-X (or
-  on the radio's dial) is followed too: the digimode segments 10489.540–
-  10489.650 and FT4 around 10489.870. A move to a voice frequency (QO-100
-  SSB, the radio's dial) is never followed: QO-100 RX stays where it is and
-  puts the radio back, and says so in its window. Unticked: QO-100 RX
-  decides, and puts the radio back if anything moves it.
-* Neither app retunes the radio just because its link to it reconnected.
-* **WSJT-X must use the shared link too** (setting below). If WSJT-X drives
-  the IC-9700 directly while rigctld also has the port, they garble each
-  other: WSJT-X keeps losing rig control for a moment ("Rig Control Error",
-  Configure/Retry) and stops transmitting. QO-100 RX and QO-100 SSB
-  therefore won't start rigctld while another program has the radio's port
-  open; they say so in their window instead.
-* QO-100 RX and QO-100 SSB start rigctld themselves if it isn't running
-  (it keeps running after they quit, for WSJT-X). Its log is
-  `~/Library/Logs/rigctld.log`.
-* **WSJT-X setting** (once): Settings → Radio → Rig **Hamlib NET rigctl**,
-  Network Server **127.0.0.1:4532**; PTT method CAT, Mode Data/Pkt, and
-  the 3cm station offset (−9193.5 MHz) as before. If WSJT-X is started
-  before either app, start QO-100 RX and click Retry in WSJT-X.
-* QO-100 SSB uses the shared link by default ("Link: Shared (rigctld)" in
-  its IC-9700 panel), so it no longer needs WSJT-X closed. "Direct CI-V"
-  is still there for using it without rigctld.
-* QO-100 RX converts with the same numbers as WSJT-X: IC-9700 = downlink −
-  9193.5 MHz (8089.5 MHz transponder shift + 1104 MHz up-converter). It also
-  understands WSJT-X reporting the 23 cm or 2.4 GHz frequency.
-
-## QO-100 SSB (voice, with the IC-9700)
-
-![QO-100 SSB: whole transponder, zoom and IC-9700 control (dark mode)](screenshot-ssb.png)
-
-*Shown on simulated signals.*
-
-QO-100 SSB receives the whole NB transponder with the PlutoSDR and sends
-the IC-9700 to the matching uplink frequency:
-
-* **Whole band at once**: spectrum and waterfall from the lower CW beacon
-  (10489.500) to the upper beacon (10490.000), with the AMSAT-DL band plan
-  above it (CW, digimodes, SSB, beacons, emergency, mixed/contest).
-* **Zoom waterfall**: ±12.7 kHz around where you are tuned, 25 Hz per
-  pixel, with the passband (yellow) and carrier (red) marked.
-* **Click to tune**: click a signal in the band or the zoom and it lands in
-  the middle of the passband. Drag on the zoom to fine-tune.
-* **Mouse wheel / trackpad tunes**: 10 Hz a step over the zoom or the big
-  frequency read-out, 100 Hz over the band spectrum and waterfall; hold
-  Shift for ten times bigger steps. Spinning faster moves further. Works
-  whatever has the keyboard focus. Keys: ←/→ 10 Hz (Shift 100 Hz), ↑/↓ 1 kHz. You
-  can also type a downlink (10489.xxx), uplink (2400.xxx) or IC-9700
-  (1296.xxx) frequency.
-* **Beacon lock**: the same lock as QO-100 RX. It finds the middle PSK
-  beacon, corrects the LNB error and follows its drift, so the display and
-  the frequencies shown are the true downlink.
-* **IC-9700 over CAT (CI-V)**: every retune also sets the IC-9700 to
-  *downlink − 8089.5 MHz − up-converter LO* (1104 MHz for your 23 cm
-  up-converter), in USB. Turning the IC-9700's dial moves the receiver too
-  (can be switched off). The window shows the radio's frequency and when
-  it transmits.
-* **TX correction**: if your own signal comes back off frequency (the
-  up-converter or IC-9700 is a little off), set the correction once and
-  every transmission is put right.
-* **DSP** (in the Pluto and audio panel):
-  * **NR** noise reduction, Off / Low / Medium / High: tracks the band hiss
-    in each part of the audio and suppresses it by up to 8 / 14 / 20 dB,
-    keeping speech clean (decision-directed Wiener filter, so no "watery"
-    musical noise). On a quiet frequency High takes the hiss down by about
-    18 dB; a station's speech keeps its level.
-  * **Auto notch**: finds steady carriers and heterodyne whistles in the
-    passband and cuts them by about 25 dB; speech is left alone.
-  * Adds 20 ms of delay while on; off, the audio passes straight through.
-* **Mute while transmitting** (tick box in the IC-9700 panel): the speaker
-  goes quiet while the IC-9700 transmits (seen over CAT within about a
-  quarter of a second) and comes back when you stop. Leave it off to hear
-  your own signal come back from the satellite.
-* **Record**: ● Record saves the received audio as a WAV file (48 kHz mono,
-  about 6 MB a minute) named with the date, time (UTC) and frequency, in
-  `~/Music/QO-100 SSB Recordings` (the **Recordings** button opens it).
-  Recording carries on while the speaker is muted, so your own signal is
-  recorded too.
-* **Voice receiver**: USB with 1.8, 2.4, 2.7 or 3.0 kHz filters, and an AGC
-  made for speech that keeps empty frequencies quiet. Audio goes to the Mac's
-  speakers or any output you choose.
-* **Smooth, fast waterfalls**: up to 40 lines a second, scrolling evenly.
-  **Speed** at the bottom: Fast (40 lines/s), Medium (20) or Slow (10, more
-  history on screen).
-* **Resizable window**: the spectrum and both waterfalls grow with the window
-  (the spectra are computed at 250 Hz and 12.5 Hz resolution, so a bigger
-  window shows more detail).
-* Dark mode and Quit, as in QO-100 RX. The waterfall uses WSJT-X's palette.
-
-### Before you start
-
-* QO-100 SSB and QO-100 RX both use the Pluto, so run one at a time.
-* With the shared link (rigctld, the default) WSJT-X and QO-100 SSB can run
-  together. With "Direct CI-V", quit WSJT-X first: they can't share the port.
-* On the IC-9700:
-  * Put the **23 cm band on MAIN** and switch satellite mode off.
-  * Set **CI-V USB Baud Rate** to 19200 (or Auto), and the **CI-V address**
-    to A2, the default.
-  * Turn **CI-V Transceive** on, so the receiver follows the dial at once
-    (it is also checked four times a second).
-
-### Using it
-
-1. Start **QO-100 SSB** from Applications. Wait for the green dot and
-   **Locked**.
-2. In **IC-9700 (CAT)**, pick the port (`/dev/cu.usbserial-…`; yours is
-   already filled in) and click **Connect**. The line under it shows the
-   radio's frequency once it answers.
-3. Click a station on the waterfall, then refine with the zoom. The IC-9700
-   follows, so you can call straight away on the same frequency.
-
-**Calibrating the TX correction** (once): with low power on a clear
-frequency in the SSB segment, transmit a steady 1 kHz whistle or tone. On
-the zoom it should sit 1 kHz to the right of the red carrier line. If it
-is, for example, 300 Hz too far right, set **TX correction** to −300 (the
-− and + buttons step 10 Hz). Keep transmissions short and below the
-beacon's level, as the band plan asks.
-
-Settings are kept in `~/Library/Application Support/QO-100 SSB/`, and the
-log in `~/Library/Logs/QO-100 SSB.log`. To try it without the hardware
-(simulated band and simulated IC-9700): `python -m qo100ssb --sim`.
-
 ## Troubleshooting
 
 * **"No Pluto"**: check that the Pluto is plugged in and that
@@ -331,19 +174,9 @@ All of it is Python, in `qo100rx/`:
 | `gui.py` | The window (Tk) |
 | `sim.py` | Simulated Pluto signal for testing |
 
-QO-100 SSB, in `qo100ssb/`, uses the receiver above and adds:
-
-| File | What it does |
-| --- | --- |
-| `dsp.py` | Voice filter and AGC, whole-band and zoom spectra, band plan |
-| `icom.py` | IC-9700 CI-V control (frequency, USB, TX state) and a simulated IC-9700 |
-| `engine.py` | Pluto, audio, spectra and two-way frequency sync with the radio |
-| `gui.py` | The window |
-| `sim.py` | Simulated transponder: beacons, CW, FT8 and SSB stations |
-
 `setup.sh` creates the conda environment `qo100rx` (python 3.12, numpy,
-scipy, pyadi-iio, libiio, sounddevice, tk, pyserial from conda-forge) and
-builds and installs both apps.
+scipy, pyadi-iio, libiio, sounddevice, tk from conda-forge) and builds the
+app bundle.
 
 The Windows build files (`packaging/windows`) are used by the Windows
 installer workflow in [Ray-GM0OTB/wsjtx](https://github.com/Ray-GM0OTB/wsjtx/tree/qrz-logbook-upload).
