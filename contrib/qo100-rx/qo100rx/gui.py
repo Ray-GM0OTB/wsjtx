@@ -14,10 +14,10 @@ from . import dsp
 from .audio import output_devices
 from .engine import Engine, save_settings
 from .palette import wsjtx_colours
+from .waterfall import ScrollingWaterfall
 
 PRESETS = [("FT8", 10_489_540_000), ("Q65-60A", 10_489_545_000), ("FT4 / contest", 10_489_870_000)]
 W, H = 300, 110            # waterfall: 0..3000 Hz in 10 Hz columns; starting height
-H_MAX = 1200               # history kept, so a taller window shows more
 
 # dark mode colours (light mode keeps the system look)
 DARK = dict(bg="#1f2023", fg="#e4e4e4", dim="#9da1a8", field="#2c2e33", button="#34373c",
@@ -45,7 +45,6 @@ class App:
         except tk.TclError:
             pass
         self.pal_name, self.pal = wsjtx_colours()     # the palette WSJT-X uses
-        self.img = np.zeros((H_MAX, W, 3), dtype=np.uint8)
         self.cw, self.ch = W * 2, H              # waterfall size on screen (follows the window)
         self.floor = None
         self.pending = []                               # rows waiting to be averaged
@@ -87,9 +86,8 @@ class App:
         wf = ttk.Frame(root); wf.pack(fill="both", expand=True, **pad)
         self.wf = tk.Canvas(wf, width=W * 2, height=H, bg="black", highlightthickness=0)
         self.wf.pack(fill="both", expand=True)
-        self.photo = tk.PhotoImage(width=W, height=H)
-        self.photo2 = None
-        self.wf_img = self.wf.create_image(0, 0, anchor="nw")
+        self.view = ScrollingWaterfall(self.wf, W * 2, H)
+        self.wf_queue = []
         self.scale = scale = tk.Canvas(wf, width=W * 2, height=14, highlightthickness=0)
         scale.pack(fill="x")
         wfc = ttk.Frame(wf); wfc.pack(fill="x")
@@ -192,6 +190,7 @@ class App:
             self.apply_theme(True)
         self.entry.insert(0, f"{engine.s.dial_hz / 1e6:.6f}")
         self.root.after(200, self.poll)
+        self.root.after(100, self.wf_tick)
 
     # ---- actions --------------------------------------------------------
     def tune(self, hz):
@@ -396,27 +395,30 @@ class App:
         self._waterfall(st)
         self.root.after(200, self.poll)
 
+    def wf_tick(self):
+        """Every 50 ms: add the waterfall lines that are due (two spectra are
+        averaged per line, as in WSJT-X: 10 lines a second)."""
+        if self._quitting:
+            return
+        self.wf_queue.extend(self.e.take_spectrum())
+        n = len(self.wf_queue)
+        take = 0 if n < 2 else (2 if n <= 6 else n - (n % 2) - 4)
+        for _ in range(take // 2):
+            p = (self.wf_queue.pop(0) + self.wf_queue.pop(0)) / 2
+            # as WSJT-X: dB, black point on the lowest 10 % ("flatten"),
+            # index = 10 * gain * dB + zero, gain = base * 10^(0.015 * Gain)
+            db = 10 * np.log10(p)
+            floor = float(np.percentile(db, 10))
+            self.floor = floor if self.floor is None else 0.8 * self.floor + 0.2 * floor
+            k = 7.3 * 10 ** (0.015 * self.e.s.wf_gain)
+            v = np.clip((db - self.floor) * k + self.e.s.wf_zero, 0, 254).astype(np.uint8)
+            line = self.pal[v]
+            cols = np.arange(self.view.w) * W // self.view.w
+            self.view.add(line[cols])
+        self.root.after(50, self.wf_tick)
+
     def _waterfall(self, st):
-        rows = self.e.take_spectrum()
-        if rows:
-            self.pending.extend(rows)
-            lines = []
-            while len(self.pending) >= 2:
-                # as WSJT-X: average two spectra per line, convert to dB, put the
-                # black point on the lowest 10 % (its "flatten"), about 7 colour
-                # steps per dB at default gain
-                p = (self.pending.pop(0) + self.pending.pop(0)) / 2
-                db = 10 * np.log10(p)
-                floor = float(np.percentile(db, 10))
-                self.floor = floor if self.floor is None else 0.5 * self.floor + 0.5 * floor
-                # WSJT-X: index = 10 * gain * dB + zero, gain = base * 10^(0.015 * Gain)
-                k = 7.3 * 10 ** (0.015 * self.e.s.wf_gain)
-                v = np.clip((db - self.floor) * k + self.e.s.wf_zero, 0, 254).astype(np.uint8)
-                lines.append(self.pal[v])
-            for line in lines[-H_MAX:]:
-                self.img = np.roll(self.img, 1, axis=0)
-                self.img[0] = line
-            self._render()
+        """WSJT-X's Rx (green) and Tx (red) offsets on the waterfall."""
         for m in self.markers:
             self.wf.delete(m)
         self.markers = []
@@ -424,19 +426,6 @@ class App:
             for df, col in ((st.rx_df, "#3f3"), (st.tx_df, "#f44")):
                 x = df / 10 * self.cw / W
                 self.markers.append(self.wf.create_line(x, 0, x, self.ch, fill=col, dash=(3, 3)))
-
-    def _render(self):
-        """Draw the newest rows of the history at the waterfall's current size."""
-        cw, ch = max(self.cw, 10), max(min(self.ch, H_MAX), 4)
-        cols = np.arange(cw) * W // cw
-        img = np.ascontiguousarray(self.img[:ch][:, cols])
-        ppm = b"P6 %d %d 255\n" % (cw, ch) + img.tobytes()
-        try:
-            self.photo2 = tk.PhotoImage(data=ppm, format="PPM")
-        except tk.TclError:          # older Tk: PPM only as base64
-            import base64
-            self.photo2 = tk.PhotoImage(data=base64.b64encode(ppm), format="PPM")
-        self.wf.itemconfigure(self.wf_img, image=self.photo2)
 
     def _draw_scale(self):
         sc = self.scale
@@ -449,8 +438,8 @@ class App:
 
     def _wf_resized(self, ev):
         self.cw, self.ch = max(ev.width, 10), max(ev.height, 4)
+        self.view.resize(self.cw, self.ch)
         self._draw_scale()
-        self._render()
 
     def run(self):
         self.root.mainloop()

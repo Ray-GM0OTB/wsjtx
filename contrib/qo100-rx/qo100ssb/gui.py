@@ -15,6 +15,7 @@ from qo100rx import dsp as base
 from qo100rx.audio import output_devices
 from qo100rx.gui import fmt_mhz
 from qo100rx.palette import wsjtx_colours
+from qo100rx.waterfall import ScrollingWaterfall
 
 from . import dsp
 from .engine import SsbEngine, save_settings
@@ -28,6 +29,8 @@ DARK = dict(bg="#1f2023", fg="#e4e4e4", dim="#9da1a8", field="#2c2e33", button="
             active="#41454b", trough="#3a3d42", border="#4a4d53", accent="#3b6fb6",
             status="#b9bdc3", error="#ff6b6b")
 SCOPE_BG = "#0b0f14"
+SPEEDS = {"Fast": 1, "Medium": 2, "Slow": 4}       # spectrum lines averaged per waterfall line (40 / 20 / 10 a second)
+TICK_MS = 25
 
 
 class App:
@@ -48,9 +51,10 @@ class App:
         # current display sizes (follow the window)
         self.bw, self.zw = START_W, START_W
         self.spec_h, self.bwf_h, self.zwf_h = SPEC_H, BAND_WF_H, ZOOM_WF_H
-        self.band_img = np.zeros((BAND_WF_H, START_W, 3), np.uint8)
-        self.zoom_img = np.zeros((ZOOM_WF_H, START_W, 3), np.uint8)
-        self.band_pending, self.zoom_pending = [], []
+        self.band_q, self.zoom_q = [], []           # spectrum lines waiting to be shown
+        self.band_acc, self.zoom_acc = [], []       # lines being averaged (Medium/Slow speed)
+        self._mk_key = None
+        self._ticks = 0
         self.band_floor = self.zoom_floor = None
         self.spec_db = None
         self.zoom_center = None
@@ -84,7 +88,7 @@ class App:
         self.bwf = tk.Canvas(sc, width=START_W, height=BAND_WF_H, highlightthickness=0, bg="black",
                              cursor="crosshair")
         self.bwf.grid(row=3, column=0, sticky="nsew")
-        self.bwf_item = self.bwf.create_image(0, 0, anchor="nw")
+        self.bview = ScrollingWaterfall(self.bwf, START_W, BAND_WF_H)
         self._draw_plan()
         self._draw_band_scale()
 
@@ -92,7 +96,7 @@ class App:
         self.zwf = tk.Canvas(sc, width=START_W, height=ZOOM_WF_H, highlightthickness=0, bg="black",
                              cursor="sb_h_double_arrow")
         self.zwf.grid(row=4, column=0, sticky="nsew", pady=(6, 0))
-        self.zwf_item = self.zwf.create_image(0, 0, anchor="nw")
+        self.zview = ScrollingWaterfall(self.zwf, START_W, ZOOM_WF_H)
         self.zscale = tk.Canvas(sc, width=START_W, height=16, highlightthickness=0)
         self.zscale.grid(row=5, column=0, sticky="ew")
         for row, weight in ((1, SPEC_H), (3, BAND_WF_H), (4, ZOOM_WF_H)):
@@ -209,6 +213,11 @@ class App:
                             command=lambda v: setattr(self.e.s, "wf_zero", int(float(v))))
         self.wfz.set(engine.s.wf_zero)
         self.wfz.pack(side="left")
+        ttk.Label(bar, text="Speed").pack(side="left", padx=(10, 2))
+        self.speed_cb = ttk.Combobox(bar, values=list(SPEEDS), width=7, state="readonly")
+        self.speed_cb.set(engine.s.wf_speed if engine.s.wf_speed in SPEEDS else "Fast")
+        self.speed_cb.bind("<<ComboboxSelected>>", lambda ev: self.set_speed(self.speed_cb.get()))
+        self.speed_cb.pack(side="left")
         self._dim(ttk.Label(bar, text=f"Palette: {self.pal_name} (as WSJT-X)", foreground="#666"),
                   dict(side="left", padx=10))
         ttk.Button(bar, text="Quit", command=self.quit).pack(side="right")
@@ -265,7 +274,9 @@ class App:
         if engine.s.dark_mode:
             self.apply_theme(True)
         self._set_entry(engine.s.dial_hz)
+        self.trace = self.spec.create_line(0, 0, 0, 0, fill="#7fd1ff", width=1)
         self.root.after(200, self.poll)
+        self.root.after(100, self.tick)
 
     # ---- helpers -------------------------------------------------------------------
     def _dim(self, w, pack):
@@ -294,19 +305,6 @@ class App:
     def zx(self, hz):
         return (hz - self.zoom_center) / dsp.ZOOM_SPAN * self.zw + self.zw / 2
 
-    @staticmethod
-    def _rescale(img, h, w):
-        """Waterfall history to a new size: stretched across (frequency), but
-        rows are kept or cut (time keeps its scale; a taller window shows
-        more history as it comes in)."""
-        if img.shape[0] == h and img.shape[1] == w:
-            return img
-        cols = (np.arange(w) * img.shape[1] // max(w, 1)).clip(0, img.shape[1] - 1)
-        out = np.zeros((h, w, 3), np.uint8)
-        n = min(h, img.shape[0])
-        out[:n] = img[:n][:, cols]
-        return out
-
     def _resized(self, ev):
         if not getattr(self, "_relayout_pending", False):
             self._relayout_pending = True
@@ -317,17 +315,16 @@ class App:
         self._relayout_pending = False
         bw, bh = max(self.bwf.winfo_width(), 50), max(self.bwf.winfo_height(), 8)
         zw, zh = max(self.zwf.winfo_width(), 50), max(self.zwf.winfo_height(), 8)
-        if (bw, bh) != (self.bw, self.bwf_h) or self.band_img.shape[:2] != (bh, bw):
+        if (bw, bh) != (self.bw, self.bwf_h):
             self.bw, self.bwf_h = bw, bh
-            self.band_img = self._rescale(self.band_img, bh, bw)
+            self.bview.resize(bw, bh)
             self.spec_db = None
-            self.bphoto = self._photo(self.band_img)
-            self.bwf.itemconfigure(self.bwf_item, image=self.bphoto)
-        if (zw, zh) != (self.zw, self.zwf_h) or self.zoom_img.shape[:2] != (zh, zw):
+            self.band_acc = []
+        if (zw, zh) != (self.zw, self.zwf_h):
             self.zw, self.zwf_h = zw, zh
-            self.zoom_img = self._rescale(self.zoom_img, zh, zw)
-            self.zphoto = self._photo(self.zoom_img)
-            self.zwf.itemconfigure(self.zwf_item, image=self.zphoto)
+            self.zview.resize(zw, zh)
+            self.zoom_acc = []
+        self._mk_key = None
         self.spec_h = max(self.spec.winfo_height(), 8)
         self._draw_plan()
         self._draw_band_scale()
@@ -460,110 +457,115 @@ class App:
                               fill=fg, font=("Menlo", 9))
             k += 1
 
-    def _colour(self, rows, floor_attr, width):
-        p = dsp.resample(np.mean(rows, axis=0), width)
+    def _colour(self, p, floor_attr, width):
+        p = dsp.resample(p, width)
         db = 10 * np.log10(p)
         floor = float(np.percentile(db, 20))
         old = getattr(self, floor_attr)
-        floor = floor if old is None else 0.7 * old + 0.3 * floor
+        floor = floor if old is None else 0.9 * old + 0.1 * floor
         setattr(self, floor_attr, floor)
         k = 7.3 * 10 ** (0.015 * self.e.s.wf_gain)
         v = np.clip((db - floor) * k + self.e.s.wf_zero, 0, 254).astype(np.uint8)
-        return self.pal[v], db, floor
+        return self.pal[v], db
+
+    def set_speed(self, name):
+        self.e.s.wf_speed = name
+        self.band_acc, self.zoom_acc = [], []
+        try:
+            save_settings(self.e.s)
+        except OSError:
+            pass
 
     @staticmethod
-    def _photo(img):
-        h, w, _ = img.shape
-        ppm = b"P6 %d %d 255\n" % (w, h) + img.tobytes()
-        try:
-            return tk.PhotoImage(data=ppm, format="PPM")
-        except tk.TclError:
-            import base64
-            return tk.PhotoImage(data=base64.b64encode(ppm), format="PPM")
+    def _release(q):
+        """How many waiting lines to show this tick: one normally (40 a second,
+        matching the receiver), more if they have piled up."""
+        n = len(q)
+        return 0 if n == 0 else (1 if n <= 4 else n - 3)
 
-    def _scopes(self):
+    def tick(self):
+        """Every 25 ms: move the waterfalls on by the lines that are due."""
+        if self._quitting:
+            return
+        t0 = time.time()
         brows, zrows = self.e.take_rows()
+        self.band_q.extend(brows)
+        self.zoom_q.extend(zrows)
+        k = SPEEDS.get(self.e.s.wf_speed, 1)
+        for _ in range(self._release(self.band_q)):
+            p = self.band_q.pop(0)
+            self.band_acc.append(p)
+            if len(self.band_acc) >= k:
+                line, db = self._colour(np.mean(self.band_acc, axis=0), "band_floor", self.bw)
+                self.band_acc = []
+                self.bview.add(line)
+            else:
+                db = 10 * np.log10(dsp.resample(p, self.bw))
+            self.spec_db = db if (self.spec_db is None or len(self.spec_db) != len(db)) \
+                else 0.75 * self.spec_db + 0.25 * db
+        for _ in range(self._release(self.zoom_q)):
+            centre, p = self.zoom_q.pop(0)
+            if self.zoom_center is None or centre != self.zoom_center:
+                if self.zoom_center is not None:
+                    # retuned: slide the history so old signals stay at their frequency
+                    self.zview.shift(int(round((self.zoom_center - centre) / dsp.ZOOM_SPAN * self.zw)))
+                self.zoom_center = centre
+                self.zoom_acc = []
+                self._draw_zoom_scale()
+                self._mk_key = None
+            self.zoom_acc.append(p)
+            if len(self.zoom_acc) >= k:
+                line, _ = self._colour(np.mean(self.zoom_acc, axis=0), "zoom_floor", self.zw)
+                self.zoom_acc = []
+                self.zview.add(line)
+        self._ticks += 1
+        if self._ticks % 2 == 0:
+            self._draw_trace()
+        self._draw_markers()
+        # keep a steady 25 ms rhythm
+        self.root.after(max(5, TICK_MS - int((time.time() - t0) * 1000)), self.tick)
+
+    def _draw_trace(self):
+        if self.spec_db is None or self.band_floor is None:
+            return
+        H = self.spec_h
+        ys = np.clip(H - (self.spec_db - (self.band_floor - 5)) / 50.0 * H, 1, H)
+        pts = np.empty(2 * len(ys))
+        pts[0::2] = np.arange(len(ys)) + 0.5
+        pts[1::2] = ys
+        self.spec.coords(self.trace, *pts.tolist())
+
+    def _draw_markers(self):
+        """Passband, beacons and grid: redrawn only when something moves."""
         dial = self.e.s.dial_hz
         lo, hi = self._passband()
-        if brows:
-            self.band_pending.extend(brows)
-            new = []
-            while len(self.band_pending) >= 2:
-                line, db, floor = self._colour(self.band_pending[:2], "band_floor", self.bw)
-                del self.band_pending[:2]
-                new.append(line)
-                self.spec_db = db if (self.spec_db is None or len(self.spec_db) != len(db)) \
-                    else 0.5 * self.spec_db + 0.5 * db
-            for line in new[-self.bwf_h:]:
-                if len(line) != self.band_img.shape[1]:
-                    continue                       # window was resized meanwhile
-                self.band_img = np.roll(self.band_img, 1, axis=0)
-                self.band_img[0] = line
-            if new:
-                self.bphoto = self._photo(self.band_img)
-                self.bwf.itemconfigure(self.bwf_item, image=self.bphoto)
-        if zrows:
-            self.zoom_pending.extend(zrows)
-            new = []
-            while len(self.zoom_pending) >= 2:
-                (c0, r0), (c1, r1) = self.zoom_pending[:2]
-                del self.zoom_pending[:2]
-                if self.zoom_center is not None and c1 != self.zoom_center:
-                    # retuned: slide the history so old signals stay at their frequency
-                    shift = int(round((self.zoom_center - c1) / dsp.ZOOM_SPAN * self.zw))
-                    self.zoom_img = np.roll(self.zoom_img, shift, axis=1)
-                    if shift > 0:
-                        self.zoom_img[:, :shift] = 24
-                    elif shift < 0:
-                        self.zoom_img[:, shift:] = 24
-                    self.zoom_center = c1
-                    self._draw_zoom_scale()
-                elif self.zoom_center is None:
-                    self.zoom_center = c1
-                    self._draw_zoom_scale()
-                line, _, _ = self._colour([r1] if c0 != c1 else [r0, r1], "zoom_floor", self.zw)
-                new.append(line)
-            for line in new[-self.zwf_h:]:
-                if len(line) != self.zoom_img.shape[1]:
-                    continue
-                self.zoom_img = np.roll(self.zoom_img, 1, axis=0)
-                self.zoom_img[0] = line
-            if new:
-                self.zphoto = self._photo(self.zoom_img)
-                self.zwf.itemconfigure(self.zwf_item, image=self.zphoto)
-        # spectrum trace, passband and beacons
-        s = self.spec
-        s.delete("dyn")
-        H, W = self.spec_h, self.bw
+        key = (dial, lo, hi, self.bw, self.spec_h, self.bwf_h, self.zw, self.zwf_h, self.zoom_center)
+        if key == self._mk_key:
+            return
+        self._mk_key = key
+        s, H, W = self.spec, self.spec_h, self.bw
+        s.delete("mk")
         x0, x1 = self.bx(dial + lo), self.bx(dial + hi)
-        s.create_rectangle(x0 - 1, 0, x1 + 1, H, fill="#24406b", outline="", tags="dyn")
-        if self.spec_db is not None and self.band_floor is not None:
-            top = self.band_floor + 45
-            ys = H - (self.spec_db - (self.band_floor - 5)) / 50.0 * H
-            ys = np.clip(ys, 1, H)
-            for d in (10, 20, 30, 40):
-                y = H - (d + 5) / 50.0 * H
-                s.create_line(0, y, W, y, fill="#1d2733", tags="dyn")
-            pts = np.empty(2 * len(ys))
-            pts[0::2] = np.arange(len(ys)) + 0.5
-            pts[1::2] = ys
-            s.create_line(*pts.tolist(), fill="#7fd1ff", width=1, tags="dyn")
-            del top
+        s.create_rectangle(x0 - 1, 0, x1 + 1, H, fill="#24406b", outline="", tags="mk")
+        for d in (10, 20, 30, 40):
+            y = H - (d + 5) / 50.0 * H
+            s.create_line(0, y, W, y, fill="#1d2733", tags="mk")
         for f in dsp.BEACONS:
             x = self.bx(f)
-            s.create_polygon(x - 4, 0, x + 4, 0, x, 7, fill="#ff5a5a", outline="", tags="dyn")
-        s.create_line((x0 + x1) / 2, 0, (x0 + x1) / 2, H, fill="#ffd24a", tags="dyn")
+            s.create_polygon(x - 4, 0, x + 4, 0, x, 7, fill="#ff5a5a", outline="", tags="mk")
+        s.create_line((x0 + x1) / 2, 0, (x0 + x1) / 2, H, fill="#ffd24a", tags="mk")
+        s.tag_raise(self.trace)
         b = self.bwf
-        b.delete("dyn")
+        b.delete("mk")
         for x in (x0, x1):
-            b.create_line(x, 0, x, self.bwf_h, fill="#ffd24a", tags="dyn")
+            b.create_line(x, 0, x, self.bwf_h, fill="#ffd24a", tags="mk")
         z = self.zwf
-        z.delete("dyn")
+        z.delete("mk")
         if self.zoom_center is not None:
             zx = self.zx
-            z.create_line(zx(dial), 0, zx(dial), self.zwf_h, fill="#ff5a5a", dash=(4, 3), tags="dyn")
+            z.create_line(zx(dial), 0, zx(dial), self.zwf_h, fill="#ff5a5a", dash=(4, 3), tags="mk")
             for f in (dial + lo, dial + hi):
-                z.create_line(zx(f), 0, zx(f), self.zwf_h, fill="#ffd24a", tags="dyn")
+                z.create_line(zx(f), 0, zx(f), self.zwf_h, fill="#ffd24a", tags="mk")
 
     # ---- periodic refresh ----------------------------------------------------------
     def poll(self):
@@ -605,7 +607,6 @@ class App:
                                   else (DARK["status"] if self.dark else "#444"))
         if str(self.root.focus_get()) != str(self.entry):
             self._set_entry(dial)
-        self._scopes()
         self.root.after(200, self.poll)
 
     # ---- quit ----------------------------------------------------------------------

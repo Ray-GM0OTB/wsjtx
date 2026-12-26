@@ -177,6 +177,9 @@ the IC-9700 to the matching uplink frequency:
 * **Voice receiver**: USB with 1.8, 2.4, 2.7 or 3.0 kHz filters, and an AGC
   made for speech that keeps empty frequencies quiet. Audio goes to the Mac's
   speakers or any output you choose.
+* **Smooth, fast waterfalls**: up to 40 lines a second, scrolling evenly.
+  **Speed** at the bottom: Fast (40 lines/s), Medium (20) or Slow (10, more
+  history on screen).
 * **Resizable window**: the spectrum and both waterfalls grow with the window
   (the spectra are computed at 250 Hz and 12.5 Hz resolution, so a bigger
   window shows more detail).

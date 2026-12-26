@@ -32,6 +32,7 @@ class SsbSettings:
     last_correction_hz: float = 0.0
     wf_gain: int = 0
     wf_zero: int = 0
+    wf_speed: str = "Fast"                    # waterfall lines per second: Fast 40, Medium 20, Slow 10
     dark_mode: bool = False
     # IC-9700
     rig_enabled: bool = True
@@ -302,13 +303,14 @@ class SsbEngine:
             if self.out is not None:
                 self.out.push(audio)
             corr = self.rx.lock.correction_hz
-            brow = self.band.row(x, corr)
-            zrow = self.zoom.row(self.rx.last_channel)
+            brows = self.band.rows(x, corr)                    # 4 lines per 0.1 s block
+            zrows = self.zoom.rows(self.rx.last_channel)
+            centre = self.rx.channel_center_hz
             with self._rows_lock:
-                self.band_rows.append(brow)
-                self.zoom_rows.append((self.rx.channel_center_hz, zrow))
-                del self.band_rows[:-100]
-                del self.zoom_rows[:-100]
+                self.band_rows.extend(brows)
+                self.zoom_rows.extend((centre, r) for r in zrows)
+                del self.band_rows[:-200]
+                del self.zoom_rows[:-200]
             if not self.sim and time.time() - self._last_save > 60:
                 self._last_save = time.time()
                 self.s.last_correction_hz = corr
