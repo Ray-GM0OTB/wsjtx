@@ -39,6 +39,24 @@ def rigctld_running(host=DEFAULT_HOST, port=DEFAULT_PORT, timeout=0.5) -> bool:
         return False
 
 
+def port_users(device: str) -> list:
+    """Names of programs that have this serial device open (macOS/Linux, via lsof)."""
+    lsof = next((p for p in ("/usr/sbin/lsof", "/usr/bin/lsof", shutil.which("lsof") or "") if p and os.path.exists(p)), "")
+    if not lsof or not device:
+        return []
+    try:
+        out = subprocess.run([lsof, "-F", "pc", device], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    names, pid = set(), None
+    for ln in out.splitlines():
+        if ln.startswith("p"):
+            pid = int(ln[1:]) if ln[1:].isdigit() else None
+        elif ln.startswith("c") and pid != os.getpid() and ln[1:] != "rigctld":
+            names.add(ln[1:])
+    return sorted(names)
+
+
 def ensure_rigctld(serial_port: str, baud: int = 19200, model: int = IC9700_MODEL, civ_addr: int = 0xA2,
                    host=DEFAULT_HOST, port=DEFAULT_PORT) -> tuple[bool, str]:
     """Start rigctld for the radio unless something already serves the port.
@@ -51,6 +69,12 @@ def ensure_rigctld(serial_port: str, baud: int = 19200, model: int = IC9700_MODE
         return False, "rigctld not found (install Hamlib: brew install hamlib)"
     if not serial_port:
         return False, "no radio port set"
+    users = port_users(serial_port)
+    if users:
+        # never open the radio's port alongside another program (WSJT-X set to
+        # drive the IC-9700 directly): both would lose contact with the radio
+        return False, (f"the radio's port is in use by {', '.join(users)}: set WSJT-X Settings > Radio > "
+                       f"Rig to \"Hamlib NET rigctl\", Network Server {host}:{port}")
     log_dir = os.path.expanduser("~/Library/Logs") if sys.platform == "darwin" else os.path.expanduser("~")
     os.makedirs(log_dir, exist_ok=True)
     log = open(os.path.join(log_dir, "rigctld.log"), "a")
