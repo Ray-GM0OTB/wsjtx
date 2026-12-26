@@ -157,6 +157,36 @@ The window also lets you:
 * Change the Pluto **Address** (for example `ip:pluto.local` or a `usb:` URI) and
   the **RF gain** (automatic slow/fast attack or manual).
 
+## Sharing the IC-9700: QO-100 RX leads, WSJT-X follows
+
+Only one program can hold the IC-9700's CAT port, so the radio is shared
+through Hamlib's **rigctld** (installed with Hamlib: `brew install hamlib`).
+rigctld owns the port and serves it on 127.0.0.1:4532; WSJT-X, QO-100 RX and
+QO-100 SSB all talk to the radio through it, at the same time.
+
+* **QO-100 RX leads**: with "Put the IC-9700 on this frequency (WSJT-X
+  follows)" ticked, QO-100 RX sets the IC-9700 to its frequency when it
+  starts and whenever you tune it (FT8 / Q65 / FT4 buttons or the entry).
+  WSJT-X reads the radio and follows within a second or two. So after a
+  voice session in QO-100 SSB, starting QO-100 RX brings the radio and
+  WSJT-X back to FT8.
+* **Follow WSJT-X** ticked: a frequency you pick in WSJT-X (or on the
+  radio's dial) is followed too, whichever changed last. Unticked: QO-100
+  RX decides, and puts the radio back if something else moves it.
+* QO-100 RX and QO-100 SSB start rigctld themselves if it isn't running
+  (it keeps running after they quit, for WSJT-X). Its log is
+  `~/Library/Logs/rigctld.log`.
+* **WSJT-X setting** (once): Settings → Radio → Rig **Hamlib NET rigctl**,
+  Network Server **127.0.0.1:4532**; PTT method CAT, Mode Data/Pkt, and
+  the 3cm station offset (−9193.5 MHz) as before. If WSJT-X is started
+  before either app, start QO-100 RX and click Retry in WSJT-X.
+* QO-100 SSB uses the shared link by default ("Link: Shared (rigctld)" in
+  its IC-9700 panel), so it no longer needs WSJT-X closed. "Direct CI-V"
+  is still there for using it without rigctld.
+* QO-100 RX converts with the same numbers as WSJT-X: IC-9700 = downlink −
+  9193.5 MHz (8089.5 MHz transponder shift + 1104 MHz up-converter). It also
+  understands WSJT-X reporting the 23 cm or 2.4 GHz frequency.
+
 ## QO-100 SSB (voice, with the IC-9700)
 
 ![QO-100 SSB: whole transponder, zoom and IC-9700 control (dark mode)](screenshot-ssb.png)
@@ -219,8 +249,8 @@ the IC-9700 to the matching uplink frequency:
 ### Before you start
 
 * QO-100 SSB and QO-100 RX both use the Pluto, so run one at a time.
-* WSJT-X and QO-100 SSB can't share the IC-9700's CAT port: quit WSJT-X (or
-  close its radio connection) first.
+* With the shared link (rigctld, the default) WSJT-X and QO-100 SSB can run
+  together. With "Direct CI-V", quit WSJT-X first: they can't share the port.
 * On the IC-9700:
   * Put the **23 cm band on MAIN** and switch satellite mode off.
   * Set **CI-V USB Baud Rate** to 19200 (or Auto), and the **CI-V address**
