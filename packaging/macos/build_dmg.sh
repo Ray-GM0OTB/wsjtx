@@ -7,7 +7,7 @@
 #   bash packaging/macos/build_dmg.sh            -> dist/*.dmg
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-VERSION="${VERSION:-0.3.0}"
+VERSION="${VERSION:-0.4.0}"
 ARCH="$(uname -m)"; [ "$ARCH" = arm64 ] && ARCHNAME=AppleSilicon || ARCHNAME=Intel
 rm -rf build dist dmg && mkdir -p build dist dmg
 

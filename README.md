@@ -187,6 +187,15 @@ the IC-9700 to the matching uplink frequency:
 * **TX correction**: if your own signal comes back off frequency (the
   up-converter or IC-9700 is a little off), set the correction once and
   every transmission is put right.
+* **DSP** (in the Pluto and audio panel):
+  * **NR** noise reduction, Off / Low / Medium / High: tracks the band hiss
+    in each part of the audio and suppresses it by up to 8 / 14 / 20 dB,
+    keeping speech clean (decision-directed Wiener filter, so no "watery"
+    musical noise). On a quiet frequency High takes the hiss down by about
+    18 dB; a station's speech keeps its level.
+  * **Auto notch**: finds steady carriers and heterodyne whistles in the
+    passband and cuts them by about 25 dB; speech is left alone.
+  * Adds 20 ms of delay while on; off, the audio passes straight through.
 * **Mute while transmitting** (tick box in the IC-9700 panel): the speaker
   goes quiet while the IC-9700 transmits (seen over CAT within about a
   quarter of a second) and comes back when you stop. Leave it off to hear

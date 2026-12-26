@@ -15,6 +15,8 @@ import numpy as np
 from qo100rx import dsp as base
 from qo100rx.dsp import AUDIO_FS, DL_CENTER, FS, FirDecimator, Nco, lowpass
 
+from .nr import VoiceDsp
+
 BAND = (10_489_495_000, 10_490_005_000)     # displayed: lower beacon .. upper beacon, a little margin
 BAND_PX = 2040                               # spectrum points across the band (250 Hz each)
 ZOOM_SPAN = 25_500                           # Hz across the zoom display
@@ -138,8 +140,9 @@ class SsbReceiver(base.Receiver):
     selectable filter, fast-attack/slow-release AGC, and the 48 kS/s channel
     kept for the zoom display."""
 
-    def __init__(self, settings: base.RxSettings, filt="2.7 kHz", audio_out=None):
+    def __init__(self, settings: base.RxSettings, filt="2.7 kHz", audio_out=None, nr="Off", notch=False):
         super().__init__(settings, audio_out)
+        self.vdsp = VoiceDsp(nr, notch)                  # noise reduction and auto notch
         self._filt_lock = threading.Lock()
         self.pre = Nco(AUDIO_FS)                         # passband centre to 0 Hz
         self.set_filter(filt)
@@ -171,12 +174,15 @@ class SsbReceiver(base.Receiver):
         # move the passband centre to 0 Hz, filter, then back up to audio
         z = bp.process(self.pre.mix(y, center - self.zoom_center_offset))
         a = shift.mix(z, -center).real.astype(np.float32)
-        out = self._agc(a)
+        cleaned = self.vdsp.process(a)
+        # the AGC measures the band noise before the DSP, so it doesn't turn
+        # the reduced noise back up again
+        out = self._agc(cleaned, ref=a if self.vdsp.active else None)
         lvl = float(np.sqrt(np.mean(out * out)) + 1e-12)
         self.level_db = 20 * math.log10(lvl)
         return out
 
-    def _agc(self, a: np.ndarray) -> np.ndarray:
+    def _agc(self, a: np.ndarray, ref: np.ndarray = None) -> np.ndarray:
         """Per 10 ms: gain drops at once on a louder signal, holds 0.4 s, then
         rises 6 dB/s. The gain is capped so the band noise sits about 20 dB
         below speech peaks: an empty frequency hisses quietly instead of being
@@ -189,8 +195,9 @@ class SsbReceiver(base.Receiver):
         user = 10 ** (self.s.gain_db / 20.0)
         for i in range(0, len(a), n):
             c = a[i:i + n]
+            r = c if ref is None else ref[i:i + n]
             pk = float(np.max(np.abs(c))) + 1e-9
-            rms = float(np.sqrt(np.mean(c * c))) + 1e-9
+            rms = float(np.sqrt(np.mean(r * r))) + 1e-9
             self.noise = rms if self.noise is None else min(self.noise * noise_rise, max(rms, self.noise * 0.5))
             cap = min(3e3, noise_out / self.noise)
             want = min(target / pk, cap)
