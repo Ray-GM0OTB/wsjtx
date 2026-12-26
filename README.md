@@ -177,6 +177,12 @@ QO-100 SSB all talk to the radio through it, at the same time.
   puts the radio back, and says so in its window. Unticked: QO-100 RX
   decides, and puts the radio back if anything moves it.
 * Neither app retunes the radio just because its link to it reconnected.
+* **WSJT-X must use the shared link too** (setting below). If WSJT-X drives
+  the IC-9700 directly while rigctld also has the port, they garble each
+  other: WSJT-X keeps losing rig control for a moment ("Rig Control Error",
+  Configure/Retry) and stops transmitting. QO-100 RX and QO-100 SSB
+  therefore won't start rigctld while another program has the radio's port
+  open; they say so in their window instead.
 * QO-100 RX and QO-100 SSB start rigctld themselves if it isn't running
   (it keeps running after they quit, for WSJT-X). Its log is
   `~/Library/Logs/rigctld.log`.
