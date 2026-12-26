@@ -35,9 +35,12 @@ def main(argv=None):
             rx.process(x)
         row = band.row(x, rx.lock.correction_hz)
         ok = rx.lock.state == "locked" and abs(rx.lock.correction_hz - 18_334.0) < 1.0 and len(row) == dsp.BAND_PX
-        import tkinter, sounddevice, serial  # noqa: F401
+        import tkinter, sounddevice, serial, iio, adi  # noqa: F401  (bundled and loadable)
+        from qo100rx.palette import available
+        ok = ok and len(available()) >= 30
         with open(a.selftest, "w") as f:
-            f.write(f"{'PASS' if ok else 'FAIL'} lock={rx.lock.state} corr={rx.lock.correction_hz:.2f}\n")
+            f.write(f"{'PASS' if ok else 'FAIL'} lock={rx.lock.state} corr={rx.lock.correction_hz:.2f} "
+                    f"libiio={'.'.join(map(str, iio.version[:2]))} palettes={len(available())}\n")
         return 0 if ok else 1
 
     s = load_settings()

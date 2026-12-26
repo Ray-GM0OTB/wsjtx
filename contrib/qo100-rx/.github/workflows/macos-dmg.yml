@@ -1,0 +1,55 @@
+name: macOS DMGs
+
+on:
+  push:
+    branches: [main]
+    paths: ["qo100rx/**", "qo100ssb/**", "packaging/**", ".github/workflows/macos-dmg.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-dmg
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest      # Apple Silicon
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: build
+          python-version: "3.12"
+          channels: conda-forge
+          conda-remove-defaults: "true"
+
+      - name: Libraries
+        run: |
+          conda install -y -c conda-forge numpy libiio pylibiio pyadi-iio tk pyserial
+          pip install pyinstaller sounddevice
+          python -c "import iio, adi, sounddevice, serial, tkinter; print('libiio', iio.version)"
+
+      - name: Build the apps and DMGs (self-tests included)
+        run: bash packaging/macos/build_dmg.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmgs
+          path: dist/*.dmg
+
+      - name: Publish the "macos" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete macos -y --cleanup-tag || true
+          gh release create macos dist/*.dmg --target "${{ github.sha }}" \
+            --title "QO-100 RX and QO-100 SSB for macOS (Apple Silicon)" \
+            --notes "Stand-alone apps: Python and the PlutoSDR, audio and serial libraries are inside. Open the DMG and drag the app onto Applications. First start: System Settings > Privacy & Security > Open Anyway. QO-100 RX also needs BlackHole 2ch for WSJT-X. Built from ${{ github.sha }}."
