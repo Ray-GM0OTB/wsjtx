@@ -1,4 +1,5 @@
 name: macOS DMGs
+# Rebuilt on every change to the apps; GitHub may queue Mac runners at busy times.
 
 on:
   push:

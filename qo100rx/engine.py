@@ -36,6 +36,13 @@ class Settings:
     wf_gain: int = 0                          # waterfall Gain and Zero, as in WSJT-X's Wide Graph
     wf_zero: int = 0
     dark_mode: bool = False
+    # the IC-9700, shared with WSJT-X through Hamlib rigctld
+    lead_radio: bool = True                   # QO-100 RX puts the IC-9700 (and so WSJT-X) on its frequency
+    rig_port: str = "/dev/cu.usbserial-314220" if sys.platform == "darwin" else ""
+    rig_baud: int = 19200
+    rig_addr: int = 0xA2
+    rig_offset_hz: int = 9_193_500_000        # downlink - IC-9700 frequency (8089.5 MHz + 1104 MHz up-converter)
+    rigctld_port: int = 4532
 
 
 def settings_dir():
@@ -137,10 +144,16 @@ class Engine:
         self.tx_since = 0.0
         self._gain_pending = None              # (mode, dB) to apply in the receive thread
         self.rf_gain_now = ""
+        self.radio = None                      # RigctlClient while leading the IC-9700
+        self._lead_hz = None                   # frequency we just sent to the radio...
+        self._lead_until = 0.0                 # ...and until when WSJT-X may still report the old one
+        self._last_push = 0.0
 
     # ---- lifecycle ------------------------------------------------------
     def start(self):
         self._open_outputs()
+        if self.s.lead_radio and not self.sim:
+            self.connect_radio()
         if self.s.follow_wsjtx or self.s.tx_gain_zero:
             self.start_listener()
         self._thread = threading.Thread(target=self._run, name="rx", daemon=True)
@@ -159,7 +172,7 @@ class Engine:
                 save_settings(self.s)
             except OSError:
                 pass
-        for step in (lambda: self.listener and self.listener.stop(),
+        for step in (self.disconnect_radio, lambda: self.listener and self.listener.stop(),
                      *[o.close for o in self.outputs.values()],
                      lambda: self.source and hasattr(self.source, "close") and self.source.close()):
             try:
@@ -197,9 +210,75 @@ class Engine:
             self.outputs["monitor"].volume = v
 
     # ---- tuning ---------------------------------------------------------
-    def set_dial(self, hz: int):
+    def set_dial(self, hz: int, source: str = "user"):
+        """source: "user" (QO-100 RX was tuned: the radio and WSJT-X follow),
+        "wsjtx" or "radio" (they changed: the receiver follows)."""
         self.s.dial_hz = int(hz)
         self.rx.set_dial(int(hz))
+        if source == "user":
+            self._push_radio(int(hz))
+
+    # ---- the IC-9700 (through rigctld, shared with WSJT-X) -------------
+    def rig_for(self, downlink_hz: int) -> int:
+        return int(downlink_hz - self.s.rig_offset_hz)
+
+    def to_downlink(self, hz: int):
+        """A frequency WSJT-X or the radio reports, as the QO-100 downlink:
+        already the downlink, the IC-9700's 23 cm frequency, or the uplink."""
+        if TRANSPONDER[0] <= hz <= TRANSPONDER[1]:
+            return int(hz)
+        for dl in (hz + self.s.rig_offset_hz, hz + dsp.NB_UP_TO_DOWN):
+            if TRANSPONDER[0] <= dl <= TRANSPONDER[1]:
+                return int(dl)
+        return None
+
+    def connect_radio(self):
+        from .rigctl import RigctlClient, ensure_rigctld
+        self.disconnect_radio()
+        s = self.s
+        self.radio = RigctlClient(port=s.rigctld_port, on_freq=self._on_radio_freq,
+                                  initial_freq=self.rig_for(self.rx.s.dial_hz), poll_tx=False,
+                                  start_server=lambda: ensure_rigctld(s.rig_port, s.rig_baud, civ_addr=s.rig_addr,
+                                                                      port=s.rigctld_port))
+        self._lead_hz, self._lead_until = self.rx.s.dial_hz, time.time() + 8.0
+        self.radio.start()
+
+    def disconnect_radio(self):
+        if self.radio is not None:
+            self.radio.stop()
+            self.radio = None
+
+    def set_lead_radio(self, on: bool):
+        self.s.lead_radio = on
+        if on and not self.sim:
+            self.connect_radio()
+        else:
+            self.disconnect_radio()
+
+    def _push_radio(self, hz: int):
+        if self.radio is None:
+            return
+        self.radio.set_freq(self.rig_for(hz))
+        self._lead_hz, self._lead_until = hz, time.time() + 5.0
+        self._last_push = time.time()
+
+    def _changed_elsewhere(self, dl: int, who: str):
+        """WSJT-X or the radio is on another QO-100 frequency than we are."""
+        if dl == self.rx.s.dial_hz:
+            if dl == self._lead_hz:
+                self._lead_until = 0.0            # they have caught up
+            return
+        if self.radio is not None and time.time() < self._lead_until:
+            return                                # still catching up with our last change
+        if self.s.follow_wsjtx:
+            self.set_dial(dl, source=who)         # changed there on purpose: follow
+        elif self.radio is not None and time.time() - self._last_push > 3.0:
+            self._push_radio(self.rx.s.dial_hz)   # QO-100 RX decides: put it back
+
+    def _on_radio_freq(self, rig_hz: int):
+        dl = self.to_downlink(rig_hz)
+        if dl is not None:
+            self._changed_elsewhere(dl, "radio")
 
     def set_audio_gain(self, db: float):
         self.s.audio_gain_db = db
@@ -267,9 +346,10 @@ class Engine:
 
     def _on_status(self, st: WsjtxStatus):
         self.wsjtx = st
-        on_qo100 = TRANSPONDER[0] <= st.dial_hz <= TRANSPONDER[1]
-        if self.s.follow_wsjtx and on_qo100 and st.dial_hz != self.rx.s.dial_hz:
-            self.set_dial(st.dial_hz)
+        dl = self.to_downlink(st.dial_hz)
+        on_qo100 = dl is not None
+        if on_qo100:
+            self._changed_elsewhere(dl, "wsjtx")
         if self.s.tx_gain_zero:
             # only a QO-100 transmission from WSJT-X lowers the gain
             self._set_tx(st.transmitting and on_qo100)
@@ -359,7 +439,10 @@ class Engine:
 
     def snapshot(self):
         lk = self.rx.lock
-        return dict(status=self.status, error=self.error, dial_hz=self.rx.s.dial_hz,
+        radio = self.radio
+        return dict(radio_on=radio is not None, radio_connected=bool(radio and radio.connected),
+                    radio_hz=(radio.freq_hz if radio else None), radio_error=(radio.error if radio else ""),
+                    status=self.status, error=self.error, dial_hz=self.rx.s.dial_hz,
                     lock=lk.state, message=lk.message, tx=self.tx, rf_gain=self.rf_gain_now, correction_hz=lk.correction_hz,
                     drift=lk.drift_hz_s, snr=lk.snr_db, level_db=self.rx.level_db,
                     wsjtx=self.wsjtx, listening=self.listener is not None,

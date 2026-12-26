@@ -29,6 +29,7 @@ DARK = dict(bg="#1f2023", fg="#e4e4e4", dim="#9da1a8", field="#2c2e33", button="
             active="#41454b", trough="#3a3d42", border="#4a4d53", accent="#3b6fb6",
             status="#b9bdc3", error="#ff6b6b")
 SCOPE_BG = "#0b0f14"
+LINKS = {"Shared (rigctld)": "rigctld", "Direct CI-V": "civ"}   # how the IC-9700 is reached
 SPEEDS = {"Fast": 1, "Medium": 2, "Slow": 4}       # spectrum lines averaged per waterfall line (40 / 20 / 10 a second)
 TICK_MS = 25
 
@@ -182,6 +183,11 @@ class App:
         self.mute_tx_var = tk.BooleanVar(value=engine.s.mute_tx)
         ttk.Checkbutton(rg, text="Mute the speaker while transmitting", variable=self.mute_tx_var,
                         command=self.apply_mute_tx).grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=(0, 4))
+        ttk.Label(rg, text="Link").grid(row=4, column=4, sticky="e", padx=(4, 2))
+        self.link_cb = ttk.Combobox(rg, values=list(LINKS), width=15, state="readonly")
+        self.link_cb.set(next((k for k, v in LINKS.items() if v == engine.s.rig_link), "Shared (rigctld)"))
+        self.link_cb.bind("<<ComboboxSelected>>", lambda ev: self.change_link())
+        self.link_cb.grid(row=4, column=5, columnspan=2, sticky="w", pady=(0, 4))
         self.zero_var = tk.BooleanVar(value=engine.s.rx_gain_zero_tx)
         ttk.Checkbutton(rg, text="Pluto RF gain 0 dB while transmitting", variable=self.zero_var,
                         command=lambda: self.e.set_rx_gain_zero_tx(self.zero_var.get())
@@ -403,6 +409,13 @@ class App:
         self.e.s.rig_port = self.port_cb.get().strip()
         self.e.connect_rig()
         save_settings(self.e.s)
+
+    def change_link(self):
+        self.e.s.rig_link = LINKS.get(self.link_cb.get(), "rigctld")
+        save_settings(self.e.s)
+        if self.e.rig is not None:          # reconnect the new way
+            self.toggle_rig()
+            self.toggle_rig()
 
     def apply_lo(self):
         try:
@@ -640,13 +653,15 @@ class App:
         self.dot.itemconfigure(self.dot_id, fill="#06c" if snap["tx"] else colour)
         self.lock_var.set(f"{snap['message']} · drift {snap['drift']:+.2f} Hz/s")
         if not snap["rig_on"]:
-            self.rig_var.set("Not connected. Close WSJT-X first if it uses the same port.")
+            self.rig_var.set("Not connected." + (" Close WSJT-X first: direct CI-V can't share the port."
+                                                 if self.e.s.rig_link == "civ" else ""))
             self.conn_btn.configure(text="Connect")
         else:
             self.conn_btn.configure(text="Disconnect")
             if snap["rig_connected"] and snap["rig_hz"]:
                 ok = abs(snap["rig_hz"] - rig_want) <= 1
-                self.rig_var.set(f"Connected · radio {fmt_mhz(snap['rig_hz'])} MHz USB · "
+                self.rig_var.set(f"Connected{' via rigctld' if self.e.s.rig_link == 'rigctld' else ''} · "
+                                 f"radio {fmt_mhz(snap['rig_hz'])} MHz USB · "
                                  + ("TRANSMITTING" if snap["tx"] else "receiving")
                                  + ("" if ok else " · following…"))
             else:

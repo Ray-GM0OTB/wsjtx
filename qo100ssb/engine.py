@@ -41,6 +41,8 @@ class SsbSettings:
     dark_mode: bool = False
     # IC-9700
     rig_enabled: bool = True
+    rig_link: str = "rigctld"                 # "rigctld": shared with WSJT-X and QO-100 RX; "civ": direct CI-V
+    rigctld_port: int = 4532
     rig_port: str = DEFAULT_PORT
     rig_baud: int = 19200
     rig_addr: int = 0xA2
@@ -280,10 +282,18 @@ class SsbEngine:
     def connect_rig(self):
         self.disconnect_rig()
         self.s.rig_enabled = True
-        mk = self._rig_factory or Icom
-        self.rig = mk(self.s.rig_port, self.s.rig_baud, self.s.rig_addr,
-                      on_freq=self._on_rig_freq, on_tx=self._on_rig_tx,
-                      initial_freq=self.rig_for(self.s.dial_hz))
+        s = self.s
+        if self._rig_factory is None and s.rig_link == "rigctld":
+            from qo100rx.rigctl import RigctlClient, ensure_rigctld
+            self.rig = RigctlClient(port=s.rigctld_port, on_freq=self._on_rig_freq, on_tx=self._on_rig_tx,
+                                    initial_freq=self.rig_for(s.dial_hz),
+                                    start_server=lambda: ensure_rigctld(s.rig_port, s.rig_baud, civ_addr=s.rig_addr,
+                                                                        port=s.rigctld_port))
+            self.rig.set_usb()
+        else:
+            mk = self._rig_factory or Icom
+            self.rig = mk(s.rig_port, s.rig_baud, s.rig_addr, on_freq=self._on_rig_freq, on_tx=self._on_rig_tx,
+                          initial_freq=self.rig_for(s.dial_hz))
         self.rig.start()
 
     def disconnect_rig(self, forget=False):

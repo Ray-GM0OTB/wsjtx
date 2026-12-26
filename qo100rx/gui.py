@@ -73,6 +73,12 @@ class App:
                         command=lambda: self.e.set_follow(self.follow_var.get())).pack(side="left")
         self.wsjtx_var = tk.StringVar()
         self._dim(ttk.Label(fol, textvariable=self.wsjtx_var, foreground="#555"), pack=dict(side="left", padx=8))
+        rad = ttk.Frame(root); rad.pack(fill="x", **pad)
+        self.lead_var = tk.BooleanVar(value=engine.s.lead_radio)
+        ttk.Checkbutton(rad, text="Put the IC-9700 on this frequency (WSJT-X follows)", variable=self.lead_var,
+                        command=self.toggle_lead).pack(side="left")
+        self.radio_var = tk.StringVar()
+        self._dim(ttk.Label(rad, textvariable=self.radio_var, foreground="#555"), pack=dict(side="left", padx=8))
 
         lk = ttk.Frame(root); lk.pack(fill="x", **pad)
         self.dot = tk.Canvas(lk, width=14, height=14, highlightthickness=0)
@@ -356,10 +362,22 @@ class App:
         self.dark = dark
 
     # ---- periodic refresh ------------------------------------------------
+    def toggle_lead(self):
+        self.e.set_lead_radio(self.lead_var.get())
+        save_settings(self.e.s)
+
     def poll(self):
         if self._quitting:
             return
         snap = self.e.snapshot()
+        if not snap.get("radio_on"):
+            self.radio_var.set("off" if not self.e.sim else "(not in simulation)")
+        elif snap["radio_connected"] and snap["radio_hz"]:
+            want = self.e.rig_for(snap["dial_hz"])
+            self.radio_var.set(f"IC-9700 {fmt_mhz(snap['radio_hz'])} MHz via rigctld"
+                               + (" ✓" if abs(snap["radio_hz"] - want) <= 1 else " · tuning…"))
+        else:
+            self.radio_var.set(snap["radio_error"] or "connecting to rigctld…")
         dial = snap["dial_hz"]
         self.dial_var.set(fmt_mhz(dial))
         self.up_var.set(f"Uplink {fmt_mhz(dsp.uplink_for(dial))} MHz  ·  IC-9700 "
