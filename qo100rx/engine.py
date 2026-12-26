@@ -126,7 +126,9 @@ class Engine:
         self.error = ""
         self.wsjtx: WsjtxStatus | None = None
         self.listener = None
-        self.spectrum = []                     # recent rows of audio spectrum 0..3 kHz (dB)
+        self.spectrum = []                     # recent rows of audio spectrum 0..3 kHz (linear)
+        self._spec_tail = np.zeros(4800, dtype=np.float32)
+        self._spec_win = np.hanning(4800).astype(np.float32)
         self._spec_lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None
@@ -336,14 +338,19 @@ class Engine:
                     self._stop.wait(left)
 
     def _spectrum_row(self, audio):
+        """0..3 kHz in 10 Hz bins, a 0.1 s window every 0.05 s (two lines per block)."""
         n = 4800
-        a = audio[-n:]
-        s = np.abs(np.fft.rfft(a * np.hanning(len(a)))) ** 2
-        power = s[:300] + 1e-12                       # 0..2990 Hz in 10 Hz bins, linear
+        buf = np.concatenate((self._spec_tail, audio))
+        rows = []
+        for end in range(len(self._spec_tail) + n // 2, len(buf) + 1, n // 2):
+            a = buf[end - n:end]
+            s = np.abs(np.fft.rfft(a * self._spec_win)) ** 2
+            rows.append((s[:300] + 1e-12).astype(np.float32))
+        self._spec_tail = buf[-n:]
         with self._spec_lock:
-            self.spectrum.append(power.astype(np.float32))
-            if len(self.spectrum) > 200:
-                del self.spectrum[:-200]
+            self.spectrum.extend(rows)
+            if len(self.spectrum) > 400:
+                del self.spectrum[:-400]
 
     def take_spectrum(self):
         with self._spec_lock:

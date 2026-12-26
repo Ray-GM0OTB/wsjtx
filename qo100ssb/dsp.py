@@ -71,44 +71,66 @@ def pooled(power: np.ndarray, bin0_hz: float, bin_hz: float, edges_hz: np.ndarra
 
 
 class BandSpectrum:
-    """Whole transponder, 16k-point FFTs (146 Hz bins) pooled to 500 Hz pixels."""
+    """Whole transponder: 16k-point FFTs (146 Hz bins) pooled to 250 Hz points.
+    Each 0.1 s Pluto block gives ROWS lines (each the average of 3 FFTs), so the
+    waterfall can scroll at 40 lines a second."""
 
     N = 16384
-    SEGMENTS = 4
+    ROWS = 4
+    PER_ROW = 3
 
     def __init__(self):
         self.win = np.hanning(self.N).astype(np.float32)
         self.norm = 1.0 / (self.win.sum() ** 2)
         self.edges_dl = np.linspace(BAND[0], BAND[1], BAND_PX + 1)
 
-    def row(self, x: np.ndarray, correction_hz: float) -> np.ndarray:
-        step = (len(x) - self.N) // max(self.SEGMENTS - 1, 1)
-        acc = np.zeros(self.N, dtype=np.float32)
-        for k in range(self.SEGMENTS):
-            seg = x[k * step:k * step + self.N]
-            acc += np.abs(np.fft.fft(seg * self.win)) ** 2
-        p = np.fft.fftshift(acc) * (self.norm / self.SEGMENTS)
+    def rows(self, x: np.ndarray, correction_hz: float) -> list:
         bin_hz = FS / self.N
         bin0 = -FS / 2 - bin_hz / 2                 # lower edge of bin 0, baseband
         # a signal at downlink f sits at baseband f - DL_CENTER + correction
-        return pooled(p, bin0, bin_hz, self.edges_dl - DL_CENTER + correction_hz) + 1e-14
+        edges = self.edges_dl - DL_CENTER + correction_hz
+        q = len(x) // self.ROWS
+        step = (q - self.N) // max(self.PER_ROW - 1, 1)
+        out = []
+        for r in range(self.ROWS):
+            acc = np.zeros(self.N, dtype=np.float32)
+            for k in range(self.PER_ROW):
+                seg = x[r * q + k * step:r * q + k * step + self.N]
+                acc += np.abs(np.fft.fft(seg * self.win)) ** 2
+            p = np.fft.fftshift(acc) * (self.norm / self.PER_ROW)
+            out.append(pooled(p, bin0, bin_hz, edges) + 1e-14)
+        return out
+
+    def row(self, x: np.ndarray, correction_hz: float) -> np.ndarray:
+        return np.mean(self.rows(x, correction_hz), axis=0)
 
 
 class ZoomSpectrum:
-    """Around the tuned frequency, from the 48 kS/s channel (12 Hz bins, 25 Hz pixels)."""
+    """Around the tuned frequency, from the 48 kS/s channel: 4096-point FFTs
+    (12 Hz bins) every 1200 samples (75 % overlap), 40 lines a second."""
 
     N = 4096
+    HOP = 1200
 
     def __init__(self):
         self.win = np.hanning(self.N).astype(np.float32)
         self.norm = 1.0 / (self.win.sum() ** 2)
         self.rel_edges = np.linspace(-ZOOM_SPAN / 2, ZOOM_SPAN / 2, ZOOM_PX + 1)
+        self.tail = np.zeros(self.N, dtype=np.complex64)
 
-    def row(self, y48: np.ndarray) -> np.ndarray:
-        seg = y48[-self.N:]
+    def _one(self, seg):
         p = np.fft.fftshift(np.abs(np.fft.fft(seg * self.win)) ** 2) * self.norm
         bin_hz = AUDIO_FS / self.N
         return pooled(p, -AUDIO_FS / 2 - bin_hz / 2, bin_hz, self.rel_edges) + 1e-14
+
+    def rows(self, y48: np.ndarray) -> list:
+        buf = np.concatenate((self.tail, y48))
+        out = [self._one(buf[e - self.N:e]) for e in range(len(self.tail) + self.HOP, len(buf) + 1, self.HOP)]
+        self.tail = buf[-self.N:]
+        return out
+
+    def row(self, y48: np.ndarray) -> np.ndarray:
+        return self._one(y48[-self.N:])
 
 
 class SsbReceiver(base.Receiver):
