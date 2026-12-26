@@ -7,7 +7,10 @@ import os
 import sys
 import threading
 import time
+import wave
 from dataclasses import asdict, dataclass
+
+import numpy as np
 
 from qo100rx import dsp as base
 from qo100rx.engine import PlutoSource
@@ -43,6 +46,8 @@ class SsbSettings:
     tx_correction_hz: int = 0                 # added to the radio frequency (up-converter / rig error)
     rig_follow: bool = True                   # turning the radio's dial moves the receiver
     rx_gain_zero_tx: bool = False             # Pluto RF gain 0 dB while the IC-9700 transmits
+    mute_tx: bool = False                     # silence the speaker while the IC-9700 transmits
+    record_dir: str = ""                      # empty: ~/Music/QO-100 SSB Recordings
 
 
 def settings_dir():
@@ -82,7 +87,7 @@ class SsbEngine:
         self.audio_enabled = audio
         self.rx = dsp.SsbReceiver(base.RxSettings(dial_hz=settings.dial_hz, gain_db=settings.audio_gain_db,
                                                   initial_correction_hz=settings.last_correction_hz,
-                                                  muted=settings.muted), settings.filter)
+                                                  muted=False), settings.filter)
         self.band = dsp.BandSpectrum()
         self.zoom = dsp.ZoomSpectrum()
         self.out = None
@@ -99,6 +104,11 @@ class SsbEngine:
         self._stop = threading.Event()
         self._thread = None
         self._last_save = time.time()
+        self._spk_gain = 1.0                    # 0..1, ramps for click-free muting
+        self._rec_lock = threading.Lock()
+        self._rec = None                        # open wave file while recording
+        self.rec_path = ""
+        self.rec_frames = 0
 
     # ---- frequency plan ---------------------------------------------------
     def rig_for(self, downlink_hz: int) -> int:
@@ -117,6 +127,7 @@ class SsbEngine:
         self._thread.start()
 
     def stop(self):
+        self.stop_recording()
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=2)
@@ -160,7 +171,73 @@ class SsbEngine:
 
     def set_mute(self, on: bool):
         self.s.muted = on
-        self.rx.s.muted = on
+
+    def set_mute_tx(self, on: bool):
+        self.s.mute_tx = on
+
+    def speaker_muted(self) -> bool:
+        return self.s.muted or (self.s.mute_tx and self.tx)
+
+    def _speaker(self, audio: np.ndarray) -> np.ndarray:
+        """Speaker audio: muted (by the Mute box, or while transmitting) with a
+        15 ms fade so there is no click."""
+        want = 0.0 if self.speaker_muted() else 1.0
+        if want == self._spk_gain:
+            return audio if want == 1.0 else np.zeros_like(audio)
+        n = min(len(audio), int(0.015 * base.AUDIO_FS))
+        ramp = np.full(len(audio), want, dtype=np.float32)
+        ramp[:n] = np.linspace(self._spk_gain, want, n, dtype=np.float32)
+        self._spk_gain = want
+        return audio * ramp
+
+    # ---- recording ------------------------------------------------------------
+    def recordings_dir(self) -> str:
+        d = self.s.record_dir or os.path.join(os.path.expanduser("~/Music"), "QO-100 SSB Recordings")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def start_recording(self) -> str:
+        """Record the received audio (48 kHz mono WAV). Name: date, time (UTC) and frequency."""
+        self.stop_recording()
+        stamp = time.strftime("%Y-%m-%d %H%M%S", time.gmtime())
+        name = f"QO-100 {stamp}Z {self.rx.s.dial_hz / 1e6:.4f} MHz USB.wav"
+        path = os.path.join(self.recordings_dir(), name)
+        w = wave.open(path, "wb")
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(base.AUDIO_FS)
+        with self._rec_lock:
+            self._rec, self.rec_path, self.rec_frames = w, path, 0
+        return path
+
+    def stop_recording(self) -> str:
+        with self._rec_lock:
+            w, self._rec = self._rec, None
+        if w is not None:
+            try:
+                w.close()
+            except Exception as e:
+                self.error = f"Recording: {e}"
+        return self.rec_path
+
+    @property
+    def recording(self) -> bool:
+        return self._rec is not None
+
+    def _record(self, audio: np.ndarray):
+        with self._rec_lock:
+            if self._rec is None:
+                return
+            try:
+                self._rec.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+                self.rec_frames += len(audio)
+            except Exception as e:
+                self.error = f"Recording stopped: {e}"
+                try:
+                    self._rec.close()
+                except Exception:
+                    pass
+                self._rec = None
 
     def set_audio_gain(self, db: float):
         self.s.audio_gain_db = db
@@ -300,8 +377,9 @@ class SsbEngine:
                 self._stop.wait(2.0)
                 continue
             audio = self.rx.process(x)
+            self._record(audio)                       # recordings keep going while muted
             if self.out is not None:
-                self.out.push(audio)
+                self.out.push(self._speaker(audio))
             corr = self.rx.lock.correction_hz
             brows = self.band.rows(x, corr)                    # 4 lines per 0.1 s block
             zrows = self.zoom.rows(self.rx.last_channel)

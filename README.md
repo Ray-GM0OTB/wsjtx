@@ -187,6 +187,15 @@ the IC-9700 to the matching uplink frequency:
 * **TX correction**: if your own signal comes back off frequency (the
   up-converter or IC-9700 is a little off), set the correction once and
   every transmission is put right.
+* **Mute while transmitting** (tick box in the IC-9700 panel): the speaker
+  goes quiet while the IC-9700 transmits (seen over CAT within about a
+  quarter of a second) and comes back when you stop. Leave it off to hear
+  your own signal come back from the satellite.
+* **Record**: ● Record saves the received audio as a WAV file (48 kHz mono,
+  about 6 MB a minute) named with the date, time (UTC) and frequency, in
+  `~/Music/QO-100 SSB Recordings` (the **Recordings** button opens it).
+  Recording carries on while the speaker is muted, so your own signal is
+  recorded too.
 * **Voice receiver**: USB with 1.8, 2.4, 2.7 or 3.0 kHz filters, and an AGC
   made for speech that keeps empty frequencies quiet. Audio goes to the Mac's
   speakers or any output you choose.

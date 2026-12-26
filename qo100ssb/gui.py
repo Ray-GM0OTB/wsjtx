@@ -117,21 +117,28 @@ class App:
         self.filt.bind("<<ComboboxSelected>>", lambda ev: self.e.set_filter(self.filt.get()))
         self.filt.pack(side="left", padx=(4, 10))
         ttk.Label(rc, text="Volume").pack(side="left")
-        self.vol = tk.Scale(rc, from_=0, to=100, orient="horizontal", length=120, showvalue=False,
+        self.vol = tk.Scale(rc, from_=0, to=100, orient="horizontal", length=100, showvalue=False,
                             command=lambda v: self.e.set_volume(float(v) / 100))
         self.vol.set(int(engine.s.volume * 100))
         self.vol.pack(side="left")
         ttk.Label(rc, text="AF gain").pack(side="left", padx=(8, 0))
-        self.afg = tk.Scale(rc, from_=-20, to=20, orient="horizontal", length=100, showvalue=False,
+        self.afg = tk.Scale(rc, from_=-20, to=20, orient="horizontal", length=80, showvalue=False,
                             command=lambda v: self.e.set_audio_gain(float(v)))
         self.afg.set(engine.s.audio_gain_db)
         self.afg.pack(side="left")
         self.mute_var = tk.BooleanVar(value=engine.s.muted)
         ttk.Checkbutton(rc, text="Mute", variable=self.mute_var,
                         command=lambda: self.e.set_mute(self.mute_var.get())).pack(side="left", padx=8)
-        self.meter = tk.Canvas(rc, width=110, height=12, bg="#ddd", highlightthickness=0)
+        self.meter = tk.Canvas(rc, width=90, height=12, bg="#ddd", highlightthickness=0)
         self.meter.pack(side="left", padx=4)
         self.meter_bar = self.meter.create_rectangle(0, 0, 0, 12, fill="#2a2", outline="")
+        ttk.Button(rc, text="Recordings", command=self.open_recordings).pack(side="right")
+        self.rec_var = tk.StringVar(value="")
+        self.rec_lbl = tk.Label(rc, textvariable=self.rec_var, fg="#d22", font=("Menlo", 12, "bold"), width=8,
+                                anchor="w")
+        self.rec_lbl.pack(side="right", padx=(2, 6))
+        self.rec_btn = ttk.Button(rc, text="● Record", width=9, command=self.toggle_record)
+        self.rec_btn.pack(side="right", padx=(12, 0))
 
         # ---- IC-9700 and Pluto -----------------------------------------------------
         self.low = low = ttk.Frame(root); low.pack(fill="x", **pad)
@@ -172,6 +179,9 @@ class App:
         ttk.Checkbutton(rg, text="Turning the radio's dial moves the receiver", variable=self.follow_var,
                         command=lambda: setattr(self.e.s, "rig_follow", self.follow_var.get())
                         ).grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=(2, 4))
+        self.mute_tx_var = tk.BooleanVar(value=engine.s.mute_tx)
+        ttk.Checkbutton(rg, text="Mute the speaker while transmitting", variable=self.mute_tx_var,
+                        command=self.apply_mute_tx).grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=(0, 4))
         self.zero_var = tk.BooleanVar(value=engine.s.rx_gain_zero_tx)
         ttk.Checkbutton(rg, text="Pluto RF gain 0 dB while transmitting", variable=self.zero_var,
                         command=lambda: self.e.set_rx_gain_zero_tx(self.zero_var.get())
@@ -406,6 +416,38 @@ class App:
         self.txc.delete(0, "end"); self.txc.insert(0, str(v))
         self.apply_txc()
 
+    def apply_mute_tx(self):
+        self.e.set_mute_tx(self.mute_tx_var.get())
+        save_settings(self.e.s)
+
+    def toggle_record(self):
+        if self.e.recording:
+            path = self.e.stop_recording()
+            self.rec_btn.configure(text="● Record")
+            self.rec_var.set("")
+            self.status_var.set(f"Saved {os.path.basename(path)} in {os.path.dirname(path)}")
+        else:
+            try:
+                path = self.e.start_recording()
+            except OSError as ex:
+                self.status_var.set(f"Can't record: {ex}")
+                return
+            self.rec_btn.configure(text="■ Stop")
+            self.rec_var.set("● 0:00")
+
+    def open_recordings(self):
+        import subprocess
+        d = self.e.recordings_dir()
+        try:
+            if sys.platform == "darwin":
+                subprocess.Popen(["open", d])
+            elif sys.platform == "win32":
+                os.startfile(d)  # noqa: S606
+            else:
+                subprocess.Popen(["xdg-open", d])
+        except OSError:
+            self.status_var.set(f"Recordings are in {d}")
+
     def apply_pluto(self):
         self.e.set_rf_gain(self.gmode.get(), float(self.rfgain.get()))
         self.e.set_pluto_uri(self.uri.get().strip())
@@ -594,10 +636,17 @@ class App:
                                  + ("" if ok else " · following…"))
             else:
                 self.rig_var.set(snap["rig_error"] or f"Connecting to {self.e.s.rig_port}…")
+        if self.e.recording:
+            secs = int(self.e.rec_frames / base.AUDIO_FS)
+            self.rec_var.set(f"● {secs // 60}:{secs % 60:02d}")
+        elif self.rec_btn.cget("text") != "● Record":       # stopped by an error
+            self.rec_btn.configure(text="● Record")
+            self.rec_var.set("")
         lvl = max(0.0, min(1.0, (snap["level_db"] + 40) / 40))
-        self.meter.coords(self.meter_bar, 0, 0, 110 * lvl, 12)
+        self.meter.coords(self.meter_bar, 0, 0, 90 * lvl, 12)
         self.meter.itemconfigure(self.meter_bar, fill="#2a2" if lvl < 0.9 else "#d22")
-        msg = snap["status"] + (f" · RF gain {snap['rf_gain']}" if snap["rf_gain"] else "") \
+        msg = snap["status"] + (" · speaker muted (transmitting)" if snap["tx"] and self.e.s.mute_tx else "") \
+            + (f" · RF gain {snap['rf_gain']}" if snap["rf_gain"] else "") \
             + f" · LNB correction {snap['correction_hz']:+,.1f} Hz · beacon {snap['snr']:.0f} dB"
         err = snap["error"] or (snap["rig_error"] if snap["rig_on"] and not snap["rig_connected"] else "")
         if err:
