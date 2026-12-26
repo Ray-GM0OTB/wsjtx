@@ -378,6 +378,8 @@ class App:
                                + (" ✓" if abs(snap["radio_hz"] - want) <= 1 else " · tuning…"))
         else:
             self.radio_var.set(snap["radio_error"] or "connecting to rigctld…")
+        if self.e.moved_away:
+            self.radio_var.set(self.radio_var.get() + f" · kept off {fmt_mhz(self.e.moved_away)} (voice frequency)")
         dial = snap["dial_hz"]
         self.dial_var.set(fmt_mhz(dial))
         self.up_var.set(f"Uplink {fmt_mhz(dsp.uplink_for(dial))} MHz  ·  IC-9700 "

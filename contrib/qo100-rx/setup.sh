@@ -64,8 +64,8 @@ build_app() {
   <key>CFBundleName</key><string>@NAME@</string>
   <key>CFBundleDisplayName</key><string>@NAME@</string>
   <key>CFBundleIdentifier</key><string>@BID@</string>
-  <key>CFBundleVersion</key><string>0.5.1</string>
-  <key>CFBundleShortVersionString</key><string>0.5.1</string>
+  <key>CFBundleVersion</key><string>0.5.2</string>
+  <key>CFBundleShortVersionString</key><string>0.5.2</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>@NAME@</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
