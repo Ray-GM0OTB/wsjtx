@@ -56,6 +56,7 @@ class App:
         self.band_acc, self.zoom_acc = [], []       # lines being averaged (Medium/Slow speed)
         self._mk_key = None
         self._ticks = 0
+        self.wheel_steps = {}                       # widget -> Hz per wheel step
         self.band_floor = self.zoom_floor = None
         self.spec_db = None
         self.zoom_center = None
@@ -64,7 +65,8 @@ class App:
         # ---- frequency read-out ------------------------------------------------
         top = ttk.Frame(root); top.pack(fill="x", **pad)
         self.dial_var = tk.StringVar()
-        ttk.Label(top, textvariable=self.dial_var, font=("Menlo", 26, "bold")).pack(side="left")
+        self.readout = ttk.Label(top, textvariable=self.dial_var, font=("Menlo", 26, "bold"), cursor="sb_h_double_arrow")
+        self.readout.pack(side="left")
         ttk.Label(top, text=" MHz USB", font=("Menlo", 13)).pack(side="left", anchor="s", pady=6)
         lk = ttk.Frame(top); lk.pack(side="right")
         self.dot = tk.Canvas(lk, width=14, height=14, highlightthickness=0)
@@ -102,8 +104,8 @@ class App:
         self.zscale.grid(row=5, column=0, sticky="ew")
         for row, weight in ((1, SPEC_H), (3, BAND_WF_H), (4, ZOOM_WF_H)):
             sc.rowconfigure(row, weight=weight)           # share space in the starting proportions
-        self.hint = self._dim(ttk.Label(root, text="Click the band or the zoom to tune (the click goes to the middle of the "
-                                       "passband) · drag the zoom · scroll or ←/→ 10 Hz, ⇧ 100 Hz · ↑/↓ 1 kHz",
+        self.hint = self._dim(ttk.Label(root, text="Click a signal to tune it into the passband · drag the zoom · mouse wheel: 10 Hz over the "
+                                       "zoom or the frequency, 100 Hz over the band (⇧ ×10) · ←/→ 10 Hz · ↑/↓ 1 kHz",
                             foreground="#666"), dict(anchor="w", padx=10))
 
         # ---- receiver controls -----------------------------------------------------
@@ -256,6 +258,9 @@ class App:
             w.bind("<Button-1>", lambda ev: self.click_zoom(ev.x))
             w.bind("<B1-Motion>", lambda ev: self.click_zoom(ev.x))
             self._wheel(w, 10)
+        self._wheel(self.readout, 10)
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            root.bind_all(seq, self._on_wheel)
         root.bind("<Left>", lambda ev: self.step(-10)); root.bind("<Right>", lambda ev: self.step(10))
         root.bind("<Shift-Left>", lambda ev: self.step(-100)); root.bind("<Shift-Right>", lambda ev: self.step(100))
         root.bind("<Up>", lambda ev: self.step(1000)); root.bind("<Down>", lambda ev: self.step(-1000))
@@ -311,12 +316,31 @@ class App:
         return w
 
     def _wheel(self, w, hz):
-        def on(ev):
-            d = 1 if (getattr(ev, "delta", 0) > 0 or getattr(ev, "num", 0) == 4) else -1
-            self.step(d * hz * (10 if ev.state & 0x1 else 1))
-        w.bind("<MouseWheel>", on)
-        w.bind("<Button-4>", on)
-        w.bind("<Button-5>", on)
+        """Scrolling over this widget tunes in steps of hz."""
+        self.wheel_steps[str(w)] = hz
+
+    def _on_wheel(self, ev):
+        """Mouse wheel or trackpad anywhere in the window: tunes when the pointer
+        is over the spectrum, a waterfall, the band plan, a scale or the
+        frequency read-out, whatever has the keyboard focus."""
+        w = self.root.winfo_containing(ev.x_root, ev.y_root)
+        hz = self.wheel_steps.get(str(w)) if w is not None else None
+        if hz is None:
+            return None
+        num = getattr(ev, "num", 0)
+        if num in (4, 5):                          # Linux: one notch per event
+            n = 1 if num == 4 else -1
+        else:
+            d = getattr(ev, "delta", 0)
+            if d == 0:
+                return "break"
+            # Windows: 120 per notch; macOS: 1 per notch, more when spun fast
+            n = d / 120.0 if abs(d) >= 120 else max(-10, min(10, d))
+        if ev.state & 0x1:                         # Shift: ten times bigger steps
+            hz *= 10
+        steps = int(round(n)) or (1 if n > 0 else -1)
+        self.tune(round((self.e.s.dial_hz + steps * hz) / 10.0) * 10)
+        return "break"
 
     def _set_entry(self, hz):
         self.entry.delete(0, "end")
