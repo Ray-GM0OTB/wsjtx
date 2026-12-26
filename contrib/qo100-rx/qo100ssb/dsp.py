@@ -174,8 +174,6 @@ class SsbReceiver(base.Receiver):
         out = self._agc(a)
         lvl = float(np.sqrt(np.mean(out * out)) + 1e-12)
         self.level_db = 20 * math.log10(lvl)
-        if self.s.muted:
-            out[:] = 0
         return out
 
     def _agc(self, a: np.ndarray) -> np.ndarray:
