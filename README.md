@@ -202,8 +202,11 @@ the IC-9700 to the matching uplink frequency:
 * **Zoom waterfall**: ±12.7 kHz around where you are tuned, 25 Hz per
   pixel, with the passband (yellow) and carrier (red) marked.
 * **Click to tune**: click a signal in the band or the zoom and it lands in
-  the middle of the passband. Drag on the zoom to fine-tune. Scroll, or use
-  ←/→ for 10 Hz steps (with Shift, 100 Hz) and ↑/↓ for 1 kHz steps. You
+  the middle of the passband. Drag on the zoom to fine-tune.
+* **Mouse wheel / trackpad tunes**: 10 Hz a step over the zoom or the big
+  frequency read-out, 100 Hz over the band spectrum and waterfall; hold
+  Shift for ten times bigger steps. Spinning faster moves further. Works
+  whatever has the keyboard focus. Keys: ←/→ 10 Hz (Shift 100 Hz), ↑/↓ 1 kHz. You
   can also type a downlink (10489.xxx), uplink (2400.xxx) or IC-9700
   (1296.xxx) frequency.
 * **Beacon lock**: the same lock as QO-100 RX. It finds the middle PSK
