@@ -19,7 +19,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
-from scipy.signal import firwin
 
 FS = 2_400_000                 # Pluto sample rate (no FIR needed above 2.083 MS/s)
 AUDIO_FS = 48_000
@@ -71,8 +70,18 @@ class FirDecimator:
         return y
 
 
+def firwin(numtaps: int, cutoff: float, fs: float, beta: float) -> np.ndarray:
+    """Kaiser-window low-pass FIR, scaled to unity gain at 0 Hz: the same
+    taps as scipy.signal.firwin(numtaps, cutoff, fs=fs, window=("kaiser", beta)),
+    so the app needs no SciPy."""
+    fc = cutoff / (fs / 2.0)
+    m = np.arange(numtaps) - (numtaps - 1) / 2.0
+    h = fc * np.sinc(fc * m) * np.kaiser(numtaps, beta)
+    return h / h.sum()
+
+
 def lowpass(numtaps: int, cutoff: float, fs: float, beta: float = 8.0) -> np.ndarray:
-    return firwin(numtaps, cutoff, fs=fs, window=("kaiser", beta)).astype(np.float32)
+    return firwin(numtaps, cutoff, fs, beta).astype(np.float32)
 
 
 class Channel:

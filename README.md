@@ -66,6 +66,19 @@ program can use it at a time.
 
 ## Install
 
+**Quickest (Apple Silicon Macs):** download `QO-100-RX-…-macOS-AppleSilicon.dmg`
+and/or `QO-100-SSB-…-macOS-AppleSilicon.dmg` from the
+[macos release](https://github.com/Ray-GM0OTB/qo100-rx/releases/tag/macos),
+open it and drag the app onto Applications. Python and the PlutoSDR, audio
+and serial libraries are inside the app. On first start, if macOS says it
+can't check the app, open **System Settings → Privacy & Security** and click
+**Open Anyway**. QO-100 RX still needs BlackHole 2ch (step 3 below) for
+WSJT-X. The DMGs are rebuilt automatically when the code changes
+(`packaging/macos/build_dmg.sh`, run by the "macOS DMGs" workflow).
+
+**Or build from source** (any Mac, also Intel):
+
+
 1. **Get the program.** Either download it: on
    <https://github.com/Ray-GM0OTB/qo100-rx> click **Code → Download ZIP**,
    double-click the zip, and rename the folder it makes (`qo100-rx-main`) to
