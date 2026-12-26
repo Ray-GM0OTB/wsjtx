@@ -28,6 +28,8 @@ class SsbSettings:
     rf_gain_db: float = 50.0
     dial_hz: int = 10_489_795_000             # USB carrier frequency on the downlink
     filter: str = "2.7 kHz"
+    nr: str = "Off"                           # noise reduction: Off, Low, Medium, High
+    notch: bool = False                       # automatic notch for carriers and whistles
     output_device: str = ""                   # empty: the Mac's default output (speakers)
     volume: float = 0.7
     audio_gain_db: float = 0.0
@@ -87,7 +89,8 @@ class SsbEngine:
         self.audio_enabled = audio
         self.rx = dsp.SsbReceiver(base.RxSettings(dial_hz=settings.dial_hz, gain_db=settings.audio_gain_db,
                                                   initial_correction_hz=settings.last_correction_hz,
-                                                  muted=False), settings.filter)
+                                                  muted=False), settings.filter,
+                                  nr=settings.nr, notch=settings.notch)
         self.band = dsp.BandSpectrum()
         self.zoom = dsp.ZoomSpectrum()
         self.out = None
@@ -242,6 +245,14 @@ class SsbEngine:
     def set_audio_gain(self, db: float):
         self.s.audio_gain_db = db
         self.rx.s.gain_db = db
+
+    def set_nr(self, level: str):
+        self.s.nr = level
+        self.rx.vdsp.nr = level
+
+    def set_notch(self, on: bool):
+        self.s.notch = on
+        self.rx.vdsp.notch = on
 
     def set_filter(self, name: str):
         self.s.filter = name

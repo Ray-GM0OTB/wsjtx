@@ -205,6 +205,16 @@ class App:
         self.out_cb.set(engine.s.output_device or "System default")
         self.out_cb.grid(row=2, column=1, columnspan=2, sticky="w", pady=(2, 4))
         self.out_cb.bind("<<ComboboxSelected>>", lambda ev: self.apply_output())
+        ttk.Label(pl, text="DSP").grid(row=3, column=0, sticky="w", padx=4, pady=(0, 4))
+        dsp_row = ttk.Frame(pl); dsp_row.grid(row=3, column=1, columnspan=2, sticky="w", pady=(0, 4))
+        ttk.Label(dsp_row, text="NR").pack(side="left")
+        self.nr_cb = ttk.Combobox(dsp_row, values=["Off", "Low", "Medium", "High"], width=7, state="readonly")
+        self.nr_cb.set(engine.s.nr if engine.s.nr in ("Off", "Low", "Medium", "High") else "Off")
+        self.nr_cb.bind("<<ComboboxSelected>>", lambda ev: self.apply_dsp())
+        self.nr_cb.pack(side="left", padx=(4, 10))
+        self.notch_var = tk.BooleanVar(value=engine.s.notch)
+        ttk.Checkbutton(dsp_row, text="Auto notch", variable=self.notch_var,
+                        command=self.apply_dsp).pack(side="left")
 
         # ---- status, dark mode, quit ---------------------------------------------
         self.status_var = tk.StringVar()
@@ -415,6 +425,11 @@ class App:
             v = d
         self.txc.delete(0, "end"); self.txc.insert(0, str(v))
         self.apply_txc()
+
+    def apply_dsp(self):
+        self.e.set_nr(self.nr_cb.get())
+        self.e.set_notch(self.notch_var.get())
+        save_settings(self.e.s)
 
     def apply_mute_tx(self):
         self.e.set_mute_tx(self.mute_tx_var.get())
