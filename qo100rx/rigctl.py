@@ -85,6 +85,7 @@ class RigctlClient:
         self.refused = 0
         self._want_freq = initial_freq
         self._last_set = initial_freq
+        self._first_open = True
         self._want_usb = False
         self._baseline = None
         self._quiet_until = time.time() + self.QUIET_S + 1.0 if initial_freq else 0.0
@@ -165,9 +166,11 @@ class RigctlClient:
                     self.sock.settimeout(0.3)
                     self._buf = b""
                     self.error = ""
-                    with self._lock:
-                        if self._last_set is not None:
-                            self._want_freq = self._last_set
+                    # a reconnect does not retune the radio (someone else may
+                    # have moved it on purpose); the first connection does,
+                    # through initial_freq
+                    self._baseline = None if not self._first_open else self._baseline
+                    self._first_open = False
                     self._quiet_until = time.time() + self.QUIET_S + 1.0
                 except OSError as e:
                     self.error = f"rigctld {self.host}:{self.port}: {e}"

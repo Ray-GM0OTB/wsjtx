@@ -14,6 +14,13 @@ from . import dsp
 from .wsjtx_udp import WsjtxListener, WsjtxStatus
 
 TRANSPONDER = (10_489_450_000, 10_490_050_000)
+# where QO-100 RX will follow WSJT-X or the radio to: the digimode segments of
+# the band plan, and FT4 around 10489.870 (contest/mixed segment)
+DIGITAL = [(10_489_540_000, 10_489_650_000), (10_489_860_000, 10_489_880_000)]
+
+
+def is_digital(hz: int) -> bool:
+    return any(a <= hz <= b for a, b in DIGITAL)
 
 # the virtual audio cable WSJT-X listens to
 DEFAULT_OUTPUT = "CABLE Input" if sys.platform == "win32" else "BlackHole 2ch"
@@ -148,6 +155,7 @@ class Engine:
         self._lead_hz = None                   # frequency we just sent to the radio...
         self._lead_until = 0.0                 # ...and until when WSJT-X may still report the old one
         self._last_push = 0.0
+        self.moved_away = None                 # voice frequency WSJT-X/the radio went to, which we ignored
 
     # ---- lifecycle ------------------------------------------------------
     def start(self):
@@ -270,6 +278,14 @@ class Engine:
             return
         if self.radio is not None and time.time() < self._lead_until:
             return                                # still catching up with our last change
+        if not is_digital(dl):
+            # moved to a voice frequency (QO-100 SSB, the radio's dial, ...):
+            # QO-100 RX stays on its digital frequency and puts the radio back
+            self.moved_away = dl
+            if self.radio is not None and time.time() - self._last_push > 3.0:
+                self._push_radio(self.rx.s.dial_hz)
+            return
+        self.moved_away = None
         if self.s.follow_wsjtx:
             self.set_dial(dl, source=who)         # changed there on purpose: follow
         elif self.radio is not None and time.time() - self._last_push > 3.0:

@@ -170,9 +170,13 @@ QO-100 SSB all talk to the radio through it, at the same time.
   WSJT-X reads the radio and follows within a second or two. So after a
   voice session in QO-100 SSB, starting QO-100 RX brings the radio and
   WSJT-X back to FT8.
-* **Follow WSJT-X** ticked: a frequency you pick in WSJT-X (or on the
-  radio's dial) is followed too, whichever changed last. Unticked: QO-100
-  RX decides, and puts the radio back if something else moves it.
+* **Follow WSJT-X** ticked: a digital-mode frequency you pick in WSJT-X (or
+  on the radio's dial) is followed too: the digimode segments 10489.540–
+  10489.650 and FT4 around 10489.870. A move to a voice frequency (QO-100
+  SSB, the radio's dial) is never followed: QO-100 RX stays where it is and
+  puts the radio back, and says so in its window. Unticked: QO-100 RX
+  decides, and puts the radio back if anything moves it.
+* Neither app retunes the radio just because its link to it reconnected.
 * QO-100 RX and QO-100 SSB start rigctld themselves if it isn't running
   (it keeps running after they quit, for WSJT-X). Its log is
   `~/Library/Logs/rigctld.log`.

@@ -342,6 +342,14 @@ class App:
         self.tune(round((self.e.s.dial_hz + steps * hz) / 10.0) * 10)
         return "break"
 
+    def _focus(self):
+        """The widget with the keyboard focus. (tkinter's focus_get() raises
+        KeyError while a drop-down list is open: treat that as "a list".)"""
+        try:
+            return self.root.focus_get()
+        except (KeyError, tk.TclError):
+            return self.filt
+
     def _set_entry(self, hz):
         self.entry.delete(0, "end")
         self.entry.insert(0, f"{hz / 1e6:.6f}")
@@ -398,7 +406,7 @@ class App:
         self.tune(round(f / 10.0) * 10)
 
     def step(self, hz):
-        if isinstance(self.root.focus_get(), (ttk.Entry, tk.Entry, ttk.Combobox)):
+        if isinstance(self._focus(), (ttk.Entry, tk.Entry, ttk.Combobox)):
             return                                  # arrows edit the text box instead
         self.tune(round((self.e.s.dial_hz + hz) / 10.0) * 10)
 
@@ -708,7 +716,7 @@ class App:
         self.status_var.set(msg)
         self.status_lbl.configure(foreground=(DARK["error"] if self.dark else "#b00") if err
                                   else (DARK["status"] if self.dark else "#444"))
-        if str(self.root.focus_get()) != str(self.entry):
+        if str(self._focus()) != str(self.entry):
             self._set_entry(dial)
         self.root.after(200, self.poll)
 

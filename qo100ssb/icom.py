@@ -101,6 +101,7 @@ class Icom:
         self.mode_set = False
         self._want_freq = initial_freq      # sent as soon as the port opens
         self._last_set = initial_freq
+        self._first_open = True
         self._want_usb = True
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -159,10 +160,12 @@ class Icom:
                     self._open()
                     self.error = ""
                     self._last_rx = time.time()
-                    with self._lock:              # (re)connected: put the radio where we are
-                        if self._last_set is not None:
-                            self._want_freq = self._last_set
-                        self._want_usb = True
+                    # a reconnect does not retune the radio (someone else may
+                    # have moved it on purpose); the first connection does,
+                    # through initial_freq
+                    with self._lock:
+                        self._want_usb = self._want_usb or self._first_open
+                    self._first_open = False
                     self._quiet_until = time.time() + self.QUIET_S + 1.0
                 except Exception as e:
                     self.connected = False
@@ -195,7 +198,11 @@ class Icom:
                     self.connected = False
                     self.error = f"no answer from the radio on {self.port} (CI-V address {self.addr:02X}h, {self.baud} baud?)"
             except Exception as e:
-                self.error = f"{self.port}: {e}"
+                msg = str(e)
+                if "multiple access" in msg or "readiness to read" in msg:
+                    msg = ("another program is using this port too (WSJT-X?): use Link "
+                           "\"Shared (rigctld)\" or close the other program")
+                self.error = f"{self.port}: {msg}"
                 self._close()
                 self._stop.wait(2.0)
 
