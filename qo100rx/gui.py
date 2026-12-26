@@ -14,10 +14,9 @@ from . import dsp
 from .audio import output_devices
 from .engine import Engine, save_settings
 from .palette import wsjtx_colours
-from .waterfall import ScrollingWaterfall
 
 PRESETS = [("FT8", 10_489_540_000), ("Q65-60A", 10_489_545_000), ("FT4 / contest", 10_489_870_000)]
-W, H = 300, 110            # waterfall: 0..3000 Hz in 10 Hz columns; starting height
+W, H = 300, 110            # waterfall: 0..3000 Hz in 10 Hz columns
 
 # dark mode colours (light mode keeps the system look)
 DARK = dict(bg="#1f2023", fg="#e4e4e4", dim="#9da1a8", field="#2c2e33", button="#34373c",
@@ -37,7 +36,7 @@ class App:
         self.e = engine
         self.root = root = tk.Tk()
         root.title("QO-100 RX")
-        root.resizable(True, True)
+        root.resizable(False, False)
         try:                                       # window and Dock icon
             import os
             self._icon = tk.PhotoImage(file=os.path.join(os.path.dirname(__file__), "icon.png"))
@@ -45,7 +44,7 @@ class App:
         except tk.TclError:
             pass
         self.pal_name, self.pal = wsjtx_colours()     # the palette WSJT-X uses
-        self.cw, self.ch = W * 2, H              # waterfall size on screen (follows the window)
+        self.img = np.zeros((H, W, 3), dtype=np.uint8)
         self.floor = None
         self.pending = []                               # rows waiting to be averaged
         self.dim_labels = []                            # grey labels: (widget, light colour)
@@ -73,12 +72,6 @@ class App:
                         command=lambda: self.e.set_follow(self.follow_var.get())).pack(side="left")
         self.wsjtx_var = tk.StringVar()
         self._dim(ttk.Label(fol, textvariable=self.wsjtx_var, foreground="#555"), pack=dict(side="left", padx=8))
-        rad = ttk.Frame(root); rad.pack(fill="x", **pad)
-        self.lead_var = tk.BooleanVar(value=engine.s.lead_radio)
-        ttk.Checkbutton(rad, text="Put the IC-9700 on this frequency (WSJT-X follows)", variable=self.lead_var,
-                        command=self.toggle_lead).pack(side="left")
-        self.radio_var = tk.StringVar()
-        self._dim(ttk.Label(rad, textvariable=self.radio_var, foreground="#555"), pack=dict(side="left", padx=8))
 
         lk = ttk.Frame(root); lk.pack(fill="x", **pad)
         self.dot = tk.Canvas(lk, width=14, height=14, highlightthickness=0)
@@ -89,13 +82,14 @@ class App:
         self.lock2_var = tk.StringVar()
         self._dim(ttk.Label(root, textvariable=self.lock2_var, foreground="#555"), pack=dict(anchor="w", padx=10))
 
-        wf = ttk.Frame(root); wf.pack(fill="both", expand=True, **pad)
+        wf = ttk.Frame(root); wf.pack(**pad)
         self.wf = tk.Canvas(wf, width=W * 2, height=H, bg="black", highlightthickness=0)
-        self.wf.pack(fill="both", expand=True)
-        self.view = ScrollingWaterfall(self.wf, W * 2, H)
-        self.wf_queue = []
+        self.wf.pack()
+        self.photo = tk.PhotoImage(width=W, height=H)
+        self.photo2 = None
+        self.wf_img = self.wf.create_image(0, 0, anchor="nw")
         self.scale = scale = tk.Canvas(wf, width=W * 2, height=14, highlightthickness=0)
-        scale.pack(fill="x")
+        scale.pack()
         wfc = ttk.Frame(wf); wfc.pack(fill="x")
         ttk.Label(wfc, text="Gain").pack(side="left")
         self.wf_gain = tk.Scale(wfc, from_=-50, to=50, orient="horizontal", length=150, showvalue=True,
@@ -108,9 +102,10 @@ class App:
         self.wf_zero.set(engine.s.wf_zero)
         self.wf_zero.pack(side="left")
         self._dim(ttk.Label(wfc, text=f"Palette: {self.pal_name} (as WSJT-X)", foreground="#666"), pack=dict(side="right"))
-        self.scale_fg = "black"
-        self._draw_scale()
-        self.wf.bind("<Configure>", self._wf_resized)
+        for f in range(0, 3001, 500):
+            x = f / 10 * 2
+            scale.create_line(x, 0, x, 4)
+            scale.create_text(min(max(x, 10), W * 2 - 14), 9, text=str(f), font=("Menlo", 8))
         self.markers = []
 
         au = ttk.Frame(root); au.pack(fill="x", **pad)
@@ -188,15 +183,11 @@ class App:
         except (ValueError, OSError):
             pass
 
-        root.update_idletasks()
-        root.minsize(root.winfo_reqwidth(), root.winfo_reqheight())
-        self.status_lbl.bind("<Configure>", lambda ev: self.status_lbl.configure(wraplength=max(300, ev.width - 10)))
         self._light = self._remember_light()
         if engine.s.dark_mode:
             self.apply_theme(True)
         self.entry.insert(0, f"{engine.s.dial_hz / 1e6:.6f}")
         self.root.after(200, self.poll)
-        self.root.after(100, self.wf_tick)
 
     # ---- actions --------------------------------------------------------
     def tune(self, hz):
@@ -344,7 +335,6 @@ class App:
             self.meter.configure(background=c["meter"])
             for lbl, _ in self.dim_labels:
                 lbl.configure(foreground=c["dim"])
-            self.scale_fg = c["fg"]
             self.scale.itemconfigure("all", fill=c["fg"])
         else:
             st.theme_use(self._light["theme"])
@@ -357,29 +347,14 @@ class App:
                     pass
             for lbl, col in self.dim_labels:
                 lbl.configure(foreground=col)
-            self.scale_fg = "black"
             self.scale.itemconfigure("all", fill="black")
         self.dark = dark
 
     # ---- periodic refresh ------------------------------------------------
-    def toggle_lead(self):
-        self.e.set_lead_radio(self.lead_var.get())
-        save_settings(self.e.s)
-
     def poll(self):
         if self._quitting:
             return
         snap = self.e.snapshot()
-        if not snap.get("radio_on"):
-            self.radio_var.set("off" if not self.e.sim else "(not in simulation)")
-        elif snap["radio_connected"] and snap["radio_hz"]:
-            want = self.e.rig_for(snap["dial_hz"])
-            self.radio_var.set(f"IC-9700 {fmt_mhz(snap['radio_hz'])} MHz via rigctld"
-                               + (" ✓" if abs(snap["radio_hz"] - want) <= 1 else " · tuning…"))
-        else:
-            self.radio_var.set(snap["radio_error"] or "connecting to rigctld…")
-        if self.e.moved_away:
-            self.radio_var.set(self.radio_var.get() + f" · kept off {fmt_mhz(self.e.moved_away)} (voice frequency)")
         dial = snap["dial_hz"]
         self.dial_var.set(fmt_mhz(dial))
         self.up_var.set(f"Uplink {fmt_mhz(dsp.uplink_for(dial))} MHz  ·  IC-9700 "
@@ -415,51 +390,41 @@ class App:
         self._waterfall(st)
         self.root.after(200, self.poll)
 
-    def wf_tick(self):
-        """Every 50 ms: add the waterfall lines that are due (two spectra are
-        averaged per line, as in WSJT-X: 10 lines a second)."""
-        if self._quitting:
-            return
-        self.wf_queue.extend(self.e.take_spectrum())
-        n = len(self.wf_queue)
-        take = 0 if n < 2 else (2 if n <= 6 else n - (n % 2) - 4)
-        for _ in range(take // 2):
-            p = (self.wf_queue.pop(0) + self.wf_queue.pop(0)) / 2
-            # as WSJT-X: dB, black point on the lowest 10 % ("flatten"),
-            # index = 10 * gain * dB + zero, gain = base * 10^(0.015 * Gain)
-            db = 10 * np.log10(p)
-            floor = float(np.percentile(db, 10))
-            self.floor = floor if self.floor is None else 0.8 * self.floor + 0.2 * floor
-            k = 7.3 * 10 ** (0.015 * self.e.s.wf_gain)
-            v = np.clip((db - self.floor) * k + self.e.s.wf_zero, 0, 254).astype(np.uint8)
-            line = self.pal[v]
-            cols = np.arange(self.view.w) * W // self.view.w
-            self.view.add(line[cols])
-        self.root.after(50, self.wf_tick)
-
     def _waterfall(self, st):
-        """WSJT-X's Rx (green) and Tx (red) offsets on the waterfall."""
+        rows = self.e.take_spectrum()
+        if rows:
+            self.pending.extend(rows)
+            lines = []
+            while len(self.pending) >= 2:
+                # as WSJT-X: average two spectra per line, convert to dB, put the
+                # black point on the lowest 10 % (its "flatten"), about 7 colour
+                # steps per dB at default gain
+                p = (self.pending.pop(0) + self.pending.pop(0)) / 2
+                db = 10 * np.log10(p)
+                floor = float(np.percentile(db, 10))
+                self.floor = floor if self.floor is None else 0.5 * self.floor + 0.5 * floor
+                # WSJT-X: index = 10 * gain * dB + zero, gain = base * 10^(0.015 * Gain)
+                k = 7.3 * 10 ** (0.015 * self.e.s.wf_gain)
+                v = np.clip((db - self.floor) * k + self.e.s.wf_zero, 0, 254).astype(np.uint8)
+                lines.append(self.pal[v])
+            for line in lines[-H:]:
+                self.img = np.roll(self.img, 1, axis=0)
+                self.img[0] = line
+            ppm = b"P6 %d %d 255\n" % (W, H) + self.img.tobytes()
+            try:
+                self.photo = tk.PhotoImage(data=ppm, format="PPM")
+            except tk.TclError:          # older Tk: PPM only as base64
+                import base64
+                self.photo = tk.PhotoImage(data=base64.b64encode(ppm), format="PPM")
+            self.photo2 = self.photo.zoom(2, 1)
+            self.wf.itemconfigure(self.wf_img, image=self.photo2)
         for m in self.markers:
             self.wf.delete(m)
         self.markers = []
         if st is not None and time.time() - st.seen < 30 and st.mode:
             for df, col in ((st.rx_df, "#3f3"), (st.tx_df, "#f44")):
-                x = df / 10 * self.cw / W
-                self.markers.append(self.wf.create_line(x, 0, x, self.ch, fill=col, dash=(3, 3)))
-
-    def _draw_scale(self):
-        sc = self.scale
-        sc.delete("all")
-        w = self.cw
-        for f in range(0, 3001, 500):
-            x = f / 3000 * w
-            sc.create_line(x, 0, x, 4, fill=self.scale_fg)
-            sc.create_text(min(max(x, 10), w - 14), 9, text=str(f), font=("Menlo", 8), fill=self.scale_fg)
-
-    def _wf_resized(self, ev):
-        self.cw, self.ch = max(ev.width, 10), max(ev.height, 4)
-        self.view.resize(self.cw, self.ch)
-        self._draw_scale()
+                x = df / 10 * 2
+                self.markers.append(self.wf.create_line(x, 0, x, H, fill=col, dash=(3, 3)))
 
     def run(self):
         self.root.mainloop()
