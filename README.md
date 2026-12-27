@@ -129,7 +129,19 @@ without any change.
 
 The window also lets you:
 
-* Tune by hand (type a frequency and press Tune) or untick **Follow WSJT-X**.
+* **Tune** goes to FT8, 10489.540000 (the box starts with it; type another
+  frequency to go elsewhere). **FT8**, **Q65-60A** and **FT4** go to those
+  frequencies.
+* With **Tune buttons also tune the IC-9700** ticked, those buttons also
+  put the IC-9700 on the matching 23 cm frequency (downlink − 9193.5 MHz):
+  QO-100 RX opens the radio's port for a moment, sends one CI-V command and
+  lets go, so WSJT-X keeps control of the radio and follows it at its next
+  poll. The status line says when WSJT-X has followed. (It uses controller
+  address E1 and reads nothing back, so it doesn't disturb WSJT-X.)
+* QO-100 RX follows WSJT-X when WSJT-X's frequency changes. A frequency you
+  set here stays until you change frequency in WSJT-X; if WSJT-X is on
+  another frequency the window warns you, because WSJT-X transmits on its
+  own frequency. Untick **Follow WSJT-X** to never follow.
 * Choose the **To WSJT-X** output (BlackHole 2ch) and a **Monitor** output
   with its volume.
 * Change the Pluto **Address** (for example `ip:pluto.local` or a `usb:` URI) and
