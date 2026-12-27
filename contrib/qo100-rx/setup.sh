@@ -59,8 +59,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleName</key><string>QO-100 RX</string>
   <key>CFBundleDisplayName</key><string>QO-100 RX</string>
   <key>CFBundleIdentifier</key><string>uk.gm0otb.qo100rx</string>
-  <key>CFBundleVersion</key><string>0.1.0</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>0.1.1</string>
+  <key>CFBundleShortVersionString</key><string>0.1.1</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>QO-100 RX</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>

@@ -15,6 +15,7 @@ from .audio import output_devices
 from .engine import Engine, save_settings
 from .palette import wsjtx_colours
 
+FT8_HZ = 10_489_540_000                      # what Tune goes to unless another frequency is typed
 PRESETS = [("FT8", 10_489_540_000), ("Q65-60A", 10_489_545_000), ("FT4 / contest", 10_489_870_000)]
 W, H = 300, 110            # waterfall: 0..3000 Hz in 10 Hz columns
 
@@ -70,6 +71,9 @@ class App:
         self.follow_var = tk.BooleanVar(value=engine.s.follow_wsjtx)
         ttk.Checkbutton(fol, text=f"Follow WSJT-X (UDP {engine.s.udp_port})", variable=self.follow_var,
                         command=lambda: self.e.set_follow(self.follow_var.get())).pack(side="left")
+        self.radio_var = tk.BooleanVar(value=engine.s.tune_radio)
+        ttk.Checkbutton(fol, text="Tune buttons also tune the IC-9700", variable=self.radio_var,
+                        command=self.toggle_tune_radio).pack(side="left", padx=(12, 0))
         self.wsjtx_var = tk.StringVar()
         self._dim(ttk.Label(fol, textvariable=self.wsjtx_var, foreground="#555"), pack=dict(side="left", padx=8))
 
@@ -186,19 +190,26 @@ class App:
         self._light = self._remember_light()
         if engine.s.dark_mode:
             self.apply_theme(True)
-        self.entry.insert(0, f"{engine.s.dial_hz / 1e6:.6f}")
+        self.entry.insert(0, f"{FT8_HZ / 1e6:.6f}")     # Tune goes to FT8 10489.540000
         self.root.after(200, self.poll)
 
     # ---- actions --------------------------------------------------------
     def tune(self, hz):
         self.e.set_dial(int(hz))
+        self.e.tune_radio(int(hz))                  # the IC-9700 too; WSJT-X follows it
         self.entry.delete(0, "end")
         self.entry.insert(0, f"{hz / 1e6:.6f}")
 
+    def toggle_tune_radio(self):
+        self.e.s.tune_radio = bool(self.radio_var.get())
+        save_settings(self.e.s)
+
     def tune_entry(self):
+        text = self.entry.get().replace(" ", "").replace(",", ".")
         try:
-            mhz = float(self.entry.get().replace(" ", "").replace(",", "."))
+            mhz = float(text) if text else FT8_HZ / 1e6
         except ValueError:
+            self.status_var.set("Enter a downlink frequency, e.g. 10489.540")
             return
         hz = int(round(mhz * 1e6)) if mhz > 1000 else int(round(mhz * 1e3 * 1e3))
         if not (10_489_000_000 <= hz <= 10_490_500_000):
@@ -366,7 +377,10 @@ class App:
             self.wsjtx_var.set("waiting for WSJT-X")
         else:
             on = "TX" if st.transmitting else "RX"
-            self.wsjtx_var.set(f"{st.config or 'WSJT-X'} · {st.mode} · {fmt_mhz(st.dial_hz)} · {on}")
+            text = f"{st.config or 'WSJT-X'} · {st.mode} · {fmt_mhz(st.dial_hz)} · {on}"
+            if abs(st.dial_hz - dial) > 1 and 10_489_000_000 <= st.dial_hz <= 10_490_500_000:
+                text += f"  ⚠ WSJT-X is on another frequency: set it to {fmt_mhz(dial)} too"
+            self.wsjtx_var.set(text)
         colour = {"locked": "#1a1", "holding": "#d90", "searching": "#c22"}.get(snap["lock"], "#999")
         if snap["tx"]:
             colour = "#06c"
@@ -381,6 +395,8 @@ class App:
         msg = snap["status"]
         if snap["rf_gain"]:
             msg += f" · RF gain {snap['rf_gain']}"
+        if self.e.radio_msg:
+            msg += " · " + self.e.radio_msg
         if snap["error"]:
             msg += " — " + snap["error"]
         self.status_var.set(msg)

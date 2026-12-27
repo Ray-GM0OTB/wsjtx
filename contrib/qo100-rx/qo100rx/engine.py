@@ -36,6 +36,13 @@ class Settings:
     wf_gain: int = 0                          # waterfall Gain and Zero, as in WSJT-X's Wide Graph
     wf_zero: int = 0
     dark_mode: bool = False
+    # the Tune / FT8 / Q65 / FT4 buttons also tune the IC-9700 (one CI-V command;
+    # WSJT-X keeps control of the radio and follows)
+    tune_radio: bool = True
+    rig_port: str = "/dev/cu.usbserial-314220" if sys.platform == "darwin" else ""
+    rig_baud: int = 19200
+    rig_addr: int = 0xA2
+    rig_offset_hz: int = 9_193_500_000        # downlink - IC-9700 (8089.5 MHz + 1104 MHz up-converter), as WSJT-X
 
 
 def settings_dir():
@@ -124,6 +131,7 @@ class Engine:
         self.source = None
         self.status = "Starting"
         self.error = ""
+        self.radio_msg = ""
         self.wsjtx: WsjtxStatus | None = None
         self.listener = None
         self.spectrum = []                     # recent rows of audio spectrum 0..3 kHz (dB)
@@ -263,10 +271,44 @@ class Engine:
         elif not self.s.tx_gain_zero:
             self.stop_listener()
 
+    # ---- tune the IC-9700 (one command; WSJT-X keeps the radio) ---------
+    def tune_radio(self, hz: int):
+        """Put the IC-9700 on this downlink frequency in the background. Checks
+        that WSJT-X reports it, and sends again (up to 3 times) if not."""
+        if not self.s.tune_radio or self.sim:
+            return
+        self.radio_msg = "tuning the IC-9700…"
+        threading.Thread(target=self._tune_radio, args=(int(hz),), name="tune-radio", daemon=True).start()
+
+    def _tune_radio(self, hz: int):
+        from .quicktune import tune_once
+        rig = hz - self.s.rig_offset_hz
+        for attempt in range(1, 4):
+            ok, msg = tune_once(self.s.rig_port, rig, self.s.rig_baud, self.s.rig_addr)
+            if not ok:
+                self.radio_msg = f"couldn't tune the IC-9700: {msg}"
+                return
+            st = self.wsjtx
+            if st is None or time.time() - st.seen > 10:
+                self.radio_msg = f"{msg} (WSJT-X not running, nothing to check)"
+                return
+            t0 = time.time()
+            while time.time() - t0 < 3.0:              # WSJT-X polls the radio about once a second
+                st = self.wsjtx
+                if st is not None and st.dial_hz in (hz, rig):
+                    self.radio_msg = f"{msg}: WSJT-X followed" + (f" (try {attempt})" if attempt > 1 else "")
+                    return
+                time.sleep(0.1)
+        self.radio_msg = "sent to the IC-9700 3 times but WSJT-X still shows another frequency: is 23 cm on MAIN?"
+
     def _on_status(self, st: WsjtxStatus):
         self.wsjtx = st
         on_qo100 = TRANSPONDER[0] <= st.dial_hz <= TRANSPONDER[1]
-        if self.s.follow_wsjtx and on_qo100 and st.dial_hz != self.rx.s.dial_hz:
+        # follow only when WSJT-X's frequency changes: then a frequency set here
+        # (Tune, FT8 button) stays until WSJT-X is actually retuned
+        changed = st.dial_hz != getattr(self, "_last_wsjtx_dial", None)
+        self._last_wsjtx_dial = st.dial_hz
+        if self.s.follow_wsjtx and on_qo100 and changed and st.dial_hz != self.rx.s.dial_hz:
             self.set_dial(st.dial_hz)
         if self.s.tx_gain_zero:
             # only a QO-100 transmission from WSJT-X lowers the gain
